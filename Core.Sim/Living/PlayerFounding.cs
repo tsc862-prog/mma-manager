@@ -168,18 +168,22 @@ public static class PlayerFounding
         return "";
     }
 
-    /// <summary>The promotions the story has still to bring, and the founding three: their names and abbreviations are theirs.</summary>
-    private static IEnumerable<(string Name, string Abbreviation, bool Arrival)> Reserved() =>
+    /// <summary>
+    /// The promotions the story has still to bring, and the founding three: their names and abbreviations are theirs
+    /// (an Origins world only; today's world keeps no story's names back).
+    /// </summary>
+    private static IEnumerable<(string Name, string Abbreviation, bool Arrival)> Reserved(World world) =>
+        world.Mode != WorldMode.Origins ? Enumerable.Empty<(string, string, bool)>() :
         OriginsArrivals.All.Where(a => a.Kind == OriginsArrivalKind.Promotion)
             .Select(a => (a.Name, a.Abbreviation ?? OriginsFounding.Initials(a.Name), true))
             .Concat(OriginsPromotions.All.Select(sp => (sp.Name, sp.Abbreviation, false)));
 
     /// <summary>Why a name can't be his (null when it can): another house's, or kept for one the story has still to bring.</summary>
-    private static string? NameRefusal(World world, string name)
+    internal static string? NameRefusal(World world, string name)
     {
         if (world.Promotions.Values.Any(p => string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase)))
             return $"There is already a promotion called {name}.";
-        foreach (var r in Reserved())
+        foreach (var r in Reserved(world))
             if (string.Equals(r.Name, name, StringComparison.OrdinalIgnoreCase))
                 return r.Arrival
                     ? $"{r.Name} is a promotion the sport's story has still to bring; the name is spoken for."
@@ -188,13 +192,13 @@ public static class PlayerFounding
     }
 
     /// <summary>Why an abbreviation can't be his (null when it can): its shape, another house's, or kept for one still to come.</summary>
-    private static string? AbbreviationRefusal(World world, string abbr)
+    internal static string? AbbreviationRefusal(World world, string abbr)
     {
         if (abbr.Length is < 2 or > 5 || !abbr.All(char.IsAsciiLetterOrDigit))
             return "The abbreviation is two to five letters or digits.";
         if (world.Promotions.Values.Any(p => string.Equals(p.Abbreviation, abbr, StringComparison.OrdinalIgnoreCase)))
             return $"{abbr} is already another promotion's abbreviation.";
-        foreach (var r in Reserved())
+        foreach (var r in Reserved(world))
             if (string.Equals(r.Abbreviation, abbr, StringComparison.OrdinalIgnoreCase))
                 return r.Arrival
                     ? $"{abbr} belongs to {r.Name}, a promotion the sport's story has still to bring."
