@@ -164,6 +164,14 @@ public sealed class WorldBuilder
         public static Options OriginsObserver(ulong seed) => Origins(seed) with { Observer = true };
 
         /// <summary>
+        /// Today's world with no house of the player's: he watches the sport (<see cref="World.HasPlayer"/> is
+        /// false). No promotion index matches, so every designed house is built as the AI's, exactly as when the
+        /// player takes over another: front office, face of the company and opening calendar included. Not
+        /// <see cref="Observer"/> (the Origins flag), which today's build refuses.
+        /// </summary>
+        public static Options ModernObserver(ulong seed) => new() { Seed = seed, PlayerPromotionIndex = -1 };
+
+        /// <summary>
         /// No player house on day one (<see cref="OriginsObserver"/>): every promotion is built as the AI's and
         /// <see cref="PlayerPromotionIndex"/> and <see cref="Founding"/> are ignored. Origins only (today's
         /// build refuses it).
@@ -637,26 +645,45 @@ public sealed class WorldBuilder
     /// </summary>
     private static void FoundPlayerPromotion(World world, FoundingSpec spec, Options o, SimRandom rng)
     {
+        var promo = OpenPlayerHouse(world, spec.Name, spec.Abbreviation, spec.Region, spec.StartingBalance, spec.Prestige,
+            spec.Divisions ?? FoundingSpec.DefaultDivisions,
+            o.IncludeWomensDivisions ? FounderWomensClasses : Array.Empty<WeightClass>());
+        SeedFoundingTalent(world, promo, spec, o, rng);
+        Finance.RevenueService.SeedFounding(world, promo, o.StartDate, rng);
+        SeedCityPopularity(world, promo, spec.HomeCityName);
+    }
+
+    /// <summary>The women's divisions a founded player house opens (the two lightest of <see cref="WomensClasses"/>).</summary>
+    internal static IReadOnlyList<WeightClass> FounderWomensClasses { get; } = WomensClasses.Take(2).ToArray();
+
+    /// <summary>
+    /// The player's founded house as it opens, the one path for a day-one founding (<see cref="FoundPlayerPromotion"/>)
+    /// and a mid-game one in today's world (<see cref="Living.ModernFounding"/>): the promotion, registered as the
+    /// player's, cleared for the tier its prestige gives it, with a vacant belt in every division it opens. Draws
+    /// nothing; mints the promotion id, then the title ids (men's divisions first).
+    /// </summary>
+    internal static Promotion OpenPlayerHouse(World world, string name, string abbreviation, Region region, Money bank, int prestige,
+        IEnumerable<WeightClass> mens, IEnumerable<WeightClass> womens)
+    {
         var promo = new Promotion
         {
             Id = world.NewPromotionId(),
-            Name = spec.Name,
-            Abbreviation = spec.Abbreviation,
-            BaseRegion = spec.Region,
+            Name = name,
+            Abbreviation = abbreviation,
+            BaseRegion = region,
             IsPlayerControlled = true,
-            Balance = spec.StartingBalance,
-            Prestige = spec.Prestige,
+            Balance = bank,
+            Prestige = prestige,
         };
         promo.TierClearance = Org.OrgSizing.SizeOf(promo);   // a shoestring starts cleared for City only
         world.Promotions[promo.Id] = promo;
         world.PlayerPromotion = promo.Id;
 
-        PromotionSetup.ConfigureVacantDivisions(world, promo, spec.Divisions ?? FoundingSpec.DefaultDivisions);
-        if (o.IncludeWomensDivisions)
-            PromotionSetup.ConfigureVacantDivisions(world, promo, WomensClasses.Take(2).ToArray(), Sex.Female);
-        SeedFoundingTalent(world, promo, spec, o, rng);
-        Finance.RevenueService.SeedFounding(world, promo, o.StartDate, rng);
-        SeedCityPopularity(world, promo, spec.HomeCityName);
+        PromotionSetup.ConfigureVacantDivisions(world, promo, mens);
+        var w = womens as WeightClass[] ?? womens.ToArray();
+        if (w.Length > 0)
+            PromotionSetup.ConfigureVacantDivisions(world, promo, w, Sex.Female);
+        return promo;
     }
 
     /// <summary>
@@ -741,10 +768,17 @@ public sealed class WorldBuilder
     /// metro, strong around the home region, and (the bigger the brand)
     /// progressively more reach abroad — bigger foreign markets hear of you first.
     /// </summary>
-    private static void SeedCityPopularity(World world, Promotion promo, string? homeCityName = null)
-    {
+    private static void SeedCityPopularity(World world, Promotion promo, string? homeCityName = null) =>
         // An explicitly chosen home town wins; otherwise the region's fight capital.
-        promo.HomeCity = HomeCityFor(world, promo.BaseRegion, homeCityName)?.Id;
+        SeedCityPopularity(world, promo, HomeCityFor(world, promo.BaseRegion, homeCityName));
+
+    /// <summary>
+    /// <see cref="SeedCityPopularity(World, Promotion, string?)"/> with the home town already resolved (a mid-game
+    /// founding names the city by id). Draws nothing.
+    /// </summary>
+    internal static void SeedCityPopularity(World world, Promotion promo, City? home)
+    {
+        promo.HomeCity = home?.Id;
         int prestige = promo.Prestige.Value;
         double reach = 0.30 + prestige / 100.0 * 0.40;   // big promotions travel; small ones stay local
 

@@ -93,7 +93,7 @@ public sealed class BriefingBaseline
             Roster = roster.Select(f => f.Id.Value).ToHashSet(),
             Injured = roster.Where(f => f.Status == FighterStatus.Injured).Select(f => f.Id.Value).ToHashSet(),
             Cards = w.Events.Values
-                .Where(e => e.Status == EventStatus.Scheduled && e.Promotion == w.PlayerPromotion)
+                .Where(e => e.Status == EventStatus.Scheduled && PlayerHouse.Is(w, e.Promotion))
                 .ToDictionary(e => e.Id.Value, e => e.Card.Select(f => (f.Id.Value, f.RedCorner.Value, f.BlueCorner.Value)).ToList()),
             LastMail = w.Mail.Count > 0 ? w.Mail[^1] : null,
             LastNews = w.News.Count > 0 ? w.News[^1] : null,
@@ -833,7 +833,7 @@ public sealed class BriefingViewModel : ObservableObject
                 Headline = all.Count > 1
                     ? $"{all.Count} deals are on their last fight."
                     : $"{f.FirstName} {f.LastName} is on the last fight of the deal.";
-                var booked = w.Events.Values.Where(e => e.Status == EventStatus.Scheduled && e.Promotion == w.PlayerPromotion
+                var booked = w.Events.Values.Where(e => e.Status == EventStatus.Scheduled && PlayerHouse.Is(w, e.Promotion)
                                                          && e.Card.Any(x => x.RedCorner == f.Id || x.BlueCorner == f.Id))
                     .OrderBy(e => e.Date).FirstOrDefault();
                 Lede = (all.Count > 1
@@ -1010,14 +1010,14 @@ public sealed class BriefingViewModel : ObservableObject
             BriefingKind.Decision => "That call is made.",
             BriefingKind.ExpiringDeal when w.Get(new FighterId(stop.EventId)) is { } f => $"{f.FirstName} {f.LastName}'s deal is settled.",
             BriefingKind.DealUp or BriefingKind.LastWeek when w.Get(new FighterId(stop.EventId)) is { } f =>
-                f.Contract?.Promotion == w.PlayerPromotion ? $"{f.FirstName} {f.LastName} re-signed."
+                PlayerHouse.Is(w, f.Contract?.Promotion) ? $"{f.FirstName} {f.LastName} re-signed."
                 : f.Contract is null ? $"{f.FirstName} {f.LastName} is a free agent now." : $"{f.FirstName} {f.LastName} has moved on.",
             BriefingKind.RivalOffer when w.Get(new FighterId(stop.EventId)) is { } f =>
                 w.RivalOffers.Where(o => o.Fighter == f.Id).OrderByDescending(o => o.Id).FirstOrDefault() is { } last
                     ? last.Kind == RivalOfferKind.FreeAgent
                         ? last.State switch
                         {
-                            _ when f.Contract?.Promotion == w.PlayerPromotion => $"{f.FirstName} {f.LastName} is yours.",
+                            _ when PlayerHouse.Is(w, f.Contract?.Promotion) => $"{f.FirstName} {f.LastName} is yours.",
                             RivalOfferState.LetGo => $"You let {f.FirstName} {f.LastName} go. {w.Get(last.From)?.Abbreviation ?? "The rival"} signs {Pronoun(f)} when the week turns.",
                             RivalOfferState.Signed => $"{f.FirstName} {f.LastName} signed with {w.Get(last.From)?.Abbreviation ?? "the rival"}.",
                             _ when f.Contract is { } fc => $"{f.FirstName} {f.LastName} signed with {w.Get(fc.Promotion)?.Abbreviation ?? "another promotion"}.",
@@ -1056,7 +1056,7 @@ public sealed class BriefingViewModel : ObservableObject
         else if (stop.Kind is BriefingKind.ExpiringDeal or BriefingKind.DealUp or BriefingKind.LastWeek or BriefingKind.RivalOffer && w.Get(new FighterId(stop.EventId)) is { } who)
         {
             Art = Portraits.Body(who, w);
-            People.Add(Person(w, who, who.Contract?.Promotion == w.PlayerPromotion ? $"{Plural(who.Contract.FightsRemaining, "fight")} on the deal"
+            People.Add(Person(w, who, PlayerHouse.Is(w, who.Contract?.Promotion) ? $"{Plural(who.Contract.FightsRemaining, "fight")} on the deal"
                 : who.Contract is null ? "Free agent"
                 : stop.Kind == BriefingKind.RivalOffer && w.Get(who.Contract.Promotion) is { } now
                   && w.RivalOffers.Where(o => o.Fighter == who.Id).OrderByDescending(o => o.Id).FirstOrDefault()?.Kind == RivalOfferKind.FreeAgent
@@ -1328,7 +1328,7 @@ public sealed class BriefingViewModel : ObservableObject
     // What is next
     // =================================================================================
     private static Event? NextCard(World w) => w.Events.Values
-        .Where(e => e.Status == EventStatus.Scheduled && e.Promotion == w.PlayerPromotion)
+        .Where(e => e.Status == EventStatus.Scheduled && PlayerHouse.Is(w, e.Promotion))
         .OrderBy(e => e.Date).ThenBy(e => e.Id.Value).FirstOrDefault();
 
     private void BuildNext(World w)

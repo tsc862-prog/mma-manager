@@ -181,7 +181,7 @@ public static class WorldEvents
     // lighter-weights house, a big-man hall, or the wide-slate gamble. The lane
     // shapes their roster, their identity — and their payroll (fewer divisions is
     // how a shoestring survives).
-    private static readonly (WeightClass[] Classes, string Flavor)[] StartupNiches =
+    internal static readonly (WeightClass[] Classes, string Flavor)[] StartupNiches =
     {
         (new[] { WeightClass.Lightweight, WeightClass.Welterweight, WeightClass.Middleweight },
             "a tight three-division core"),

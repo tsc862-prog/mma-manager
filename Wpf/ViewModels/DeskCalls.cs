@@ -150,13 +150,13 @@ public static class DeskCalls
     /// <summary>Pending rival offers on free agents the player is courting, soonest deadline first.</summary>
     public static List<RivalOffer> Courted(World w) =>
         w.RivalOffers.Where(o => o.Kind == RivalOfferKind.FreeAgent && o.State == RivalOfferState.Pending
-                                 && o.Holder == w.PlayerPromotion && w.Get(o.Fighter) is { Contract: null })
+                                 && PlayerHouse.Is(w, o.Holder) && w.Get(o.Fighter) is { Contract: null })
             .OrderBy(o => o.Deadline).ThenBy(o => o.Id).ToList();
 
     /// <summary>The player's pending free-agent offer for this fighter, if any.</summary>
     public static RivalOffer? CourtedOffer(World w, FighterId fighter) =>
         OfferMarket.LiveFor(w, fighter) is { Kind: RivalOfferKind.FreeAgent, State: RivalOfferState.Pending } o
-        && o.Holder == w.PlayerPromotion ? o : null;
+        && PlayerHouse.Is(w, o.Holder) ? o : null;
 
     private static string RivalOf(World w, RivalOffer o) => w.Get(o.From)?.Abbreviation ?? "A rival";
 
@@ -210,11 +210,11 @@ public static class DeskCalls
     {
         var list = new List<(Fighter, PromiseStatus)>();
         if (w.Promises.Count == 0) return list;
-        foreach (var fid in w.Promises.Where(p => p.Live && p.Promotion == w.PlayerPromotion).Select(p => p.Fighter).Distinct())
+        foreach (var fid in w.Promises.Where(p => p.Live && PlayerHouse.Is(w, p.Promotion)).Select(p => p.Fighter).Distinct())
         {
             if (w.Get(fid) is not { } f) continue;
             foreach (var s in Promises.For(w, fid))
-                if (s.State == PromiseState.Open && s.Promotion == w.PlayerPromotion) list.Add((f, s));
+                if (s.State == PromiseState.Open && PlayerHouse.Is(w, s.Promotion)) list.Add((f, s));
         }
         return list.OrderBy(x => x.Item2.Deadline).ThenBy(x => x.Item2.Id).ToList();
     }

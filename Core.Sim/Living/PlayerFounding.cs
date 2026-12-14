@@ -168,18 +168,22 @@ public static class PlayerFounding
         return "";
     }
 
-    /// <summary>The promotions the story has still to bring, and the founding three: their names and abbreviations are theirs.</summary>
-    private static IEnumerable<(string Name, string Abbreviation, bool Arrival)> Reserved() =>
+    /// <summary>
+    /// The promotions the story has still to bring, and the founding three: their names and abbreviations are theirs
+    /// (an Origins world only; today's world keeps no story's names back).
+    /// </summary>
+    private static IEnumerable<(string Name, string Abbreviation, bool Arrival)> Reserved(World world) =>
+        world.Mode != WorldMode.Origins ? Enumerable.Empty<(string, string, bool)>() :
         OriginsArrivals.All.Where(a => a.Kind == OriginsArrivalKind.Promotion)
             .Select(a => (a.Name, a.Abbreviation ?? OriginsFounding.Initials(a.Name), true))
             .Concat(OriginsPromotions.All.Select(sp => (sp.Name, sp.Abbreviation, false)));
 
     /// <summary>Why a name can't be his (null when it can): another house's, or kept for one the story has still to bring.</summary>
-    private static string? NameRefusal(World world, string name)
+    internal static string? NameRefusal(World world, string name)
     {
         if (world.Promotions.Values.Any(p => string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase)))
             return $"There is already a promotion called {name}.";
-        foreach (var r in Reserved())
+        foreach (var r in Reserved(world))
             if (string.Equals(r.Name, name, StringComparison.OrdinalIgnoreCase))
                 return r.Arrival
                     ? $"{r.Name} is a promotion the sport's story has still to bring; the name is spoken for."
@@ -188,13 +192,13 @@ public static class PlayerFounding
     }
 
     /// <summary>Why an abbreviation can't be his (null when it can): its shape, another house's, or kept for one still to come.</summary>
-    private static string? AbbreviationRefusal(World world, string abbr)
+    internal static string? AbbreviationRefusal(World world, string abbr)
     {
         if (abbr.Length is < 2 or > 5 || !abbr.All(char.IsAsciiLetterOrDigit))
             return "The abbreviation is two to five letters or digits.";
         if (world.Promotions.Values.Any(p => string.Equals(p.Abbreviation, abbr, StringComparison.OrdinalIgnoreCase)))
             return $"{abbr} is already another promotion's abbreviation.";
-        foreach (var r in Reserved())
+        foreach (var r in Reserved(world))
             if (string.Equals(r.Abbreviation, abbr, StringComparison.OrdinalIgnoreCase))
                 return r.Arrival
                     ? $"{abbr} belongs to {r.Name}, a promotion the sport's story has still to bring."
@@ -212,6 +216,16 @@ public static class PlayerFounding
             return world.Get(world.PlayerPromotion) is { } mine ? $"You already run {mine.Name}." : "You already run a promotion.";
         return null;
     }
+
+    /// <summary>
+    /// Why a house cannot be founded on <paramref name="date"/> (null when it is the world's today). A house opens on the
+    /// day the world stands on: a past date would date its news, letters and objectives behind the world (a deadline
+    /// already gone is met for free), and trying other dates would re-roll the founding's keyed streams.
+    /// </summary>
+    internal static string? DateRefusal(World world, DateOnly date) =>
+        date == world.CurrentDate ? null
+        : $"A promotion can only be founded today, {world.CurrentDate.ToString("d MMMM yyyy", System.Globalization.CultureInfo.InvariantCulture)}, "
+          + $"not on {date.ToString("d MMMM yyyy", System.Globalization.CultureInfo.InvariantCulture)}.";
 
     /// <summary>What founding today would mean: cities (with honest reasons), rules (chosen or forced), bank, prestige, divisions.</summary>
     public static FoundingChoices Choices(World world, DateOnly date)
@@ -242,7 +256,7 @@ public static class PlayerFounding
         notes.Add($"You open with {Bank} in the bank, no fighters signed and one free open tryout of local men to call when you are ready.");
 
         return new FoundingChoices(
-            Unavailable(world), cities, general.RoundsAndJudges, general.SingleRoundMinutes, general.Gloves, general.Enclosures,
+            Unavailable(world) ?? DateRefusal(world, date), cities, general.RoundsAndJudges, general.SingleRoundMinutes, general.Gloves, general.Enclosures,
             Bank, Prestige, lines, notes, general.UnifiedCode, centre);
     }
 
@@ -426,6 +440,7 @@ public static class PlayerFounding
         city = null;
         rules = null;
         if (Unavailable(world) is { } no) return no;
+        if (DateRefusal(world, date) is { } notToday) return notToday;
 
         if (name.Length < 3) return "Give the promotion a name of at least three letters.";
         if (name.Length > 40) return "Keep the name to forty characters or fewer.";
