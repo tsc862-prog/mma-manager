@@ -20,7 +20,7 @@ public sealed class RoomHealth
 {
     public sealed class Acc
     {
-        public int Cards, OverRoom, UnderSixty, BiggerRoomStood, BestRoom;
+        public int Cards, OverRoom, UnderSixty, BiggerRoomStood, BestRoom, SoldAtBiggest;
         public double Room, Demand, Turned;
         public decimal GateTurned, Rent, Net, Gate;
     }
@@ -74,6 +74,7 @@ public sealed class RoomHealth
                     a.OverRoom++;
                     if (city.Any(v => v.Capacity > cap)) a.BiggerRoomStood++;
                 }
+                if (fin.Attendance >= cap && !city.Any(v => v.Capacity > cap)) a.SoldAtBiggest++;
                 if (fin.Attendance < 0.6 * cap) a.UnderSixty++;
                 if (RoomNet(room) >= best) a.BestRoom++;
                 a.GateTurned += turned * price * mult;
@@ -106,7 +107,7 @@ public sealed class RoomHealth
         Console.WriteLine();
         Console.WriteLine("  --- VENUES (per completed card, by the house's tier the week before (SAMPLED weekly); room/attendance/gate/rent/net DURABLE from the settled card;"
             + " demand = attendance unless sold out, then re-estimated uncapped at week end; 'best room' = the room in that city that nets most on the night's demand) ---");
-        Console.WriteLine($"    {"who",-14} {"cards",6} | {"room",7} {"demand",7} {"over",6} {"<60%",6} | {"turned",7} {"gate lost",10} | {"rent",8} {"gate",10} {"net",10} | {"bigger room stood",17} {"best room",9}");
+        Console.WriteLine($"    {"who",-14} {"cards",6} | {"room",7} {"demand",7} {"over",6} {"<60%",6} | {"turned",7} {"gate lost",10} | {"rent",8} {"gate",10} {"net",10} | {"bigger room stood",17} {"best room",9} {"sold out at city max",20}");
         foreach (var w in Whos(seeds.SelectMany(s => s.By.Keys)))
         {
             var acc = seeds.Select(s => s.By.GetValueOrDefault(w)).Where(a => a is not null).Select(a => a!).ToList();
@@ -115,7 +116,7 @@ public sealed class RoomHealth
             int over = acc.Sum(a => a.OverRoom);
             Console.WriteLine($"    {w,-14} {n,6} | {acc.Sum(a => a.Room) / n,7:N0} {acc.Sum(a => a.Demand) / n,7:N0} {100.0 * over / n,5:0.0}% {100.0 * acc.Sum(a => a.UnderSixty) / n,5:0.0}% | "
                 + $"{acc.Sum(a => a.Turned) / n,7:N0} {acc.Sum(a => a.GateTurned) / n,10:N0} | {acc.Sum(a => a.Rent) / n,8:N0} {acc.Sum(a => a.Gate) / n,10:N0} {acc.Sum(a => a.Net) / n,10:N0} | "
-                + $"{(over == 0 ? "-" : $"{100.0 * acc.Sum(a => a.BiggerRoomStood) / over:0.0}% of over"),17} {100.0 * acc.Sum(a => a.BestRoom) / n,8:0.0}%");
+                + $"{(over == 0 ? "-" : $"{100.0 * acc.Sum(a => a.BiggerRoomStood) / over:0.0}% of over"),17} {100.0 * acc.Sum(a => a.BestRoom) / n,8:0.0}% {100.0 * acc.Sum(a => a.SoldAtBiggest) / n,19:0.0}%");
         }
         int ys = seeds.Max(s => s.BankByYear.Count);
         if (ys == 0) return;
