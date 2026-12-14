@@ -1,5 +1,6 @@
 using MmaManager.Core.Model;
 using MmaManager.Core.Sim.Booking;
+using MmaManager.Core.Sim.Living;
 
 
 namespace MmaManager.Tests;
@@ -101,6 +102,33 @@ public class RunningOrderTests
         Assert.Equal(before, ev.Card.Select(b => (b.Id, b.RedCorner, b.BlueCorner, b.ScheduledRounds, b.IsTitleFight)).OrderBy(x => x.Id.Value).ToList());
         Assert.Same(bouts[^1], ev.Card[^1]);
         Assert.Equal(bouts.Take(5).Reverse(), ev.Card.Take(5));
+    }
+
+    [Fact]
+    public void OnAnAuthoredNight_TheTableCoMainStaysSecond()
+    {
+        var (w, _, f) = Setup();
+        // A house with an authored night (DesignedBookings): its first such night.
+        var (p, night) = w.Promotions.Values.OrderBy(x => x.Id.Value)
+            .Select(x => (P: x, Nights: ForwardCalendar.BookedNights(w, x)))
+            .Where(x => x.Nights.Count > 0).Select(x => (x.P, x.Nights[0].Night)).First();
+        f[0].Intangibles.Popularity = 90;   // the best-known man on the card, on the prelims
+        var star = Bout(f[0], f[1]);
+        var plain = Bout(f[2], f[3]);
+        var coMain = Bout(f[4], f[5]);      // the table's co-main: nobodies, stays second anyway
+        var main = Bout(f[6], f[7]);
+        var ev = new Event { Id = new EventId(++_ids), Promotion = p.Id, Name = "Authored night", Date = night, MainCardFights = 3 };
+        ev.Card.AddRange(new[] { star, plain, coMain, main });
+
+        RunningOrder.Arrange(w, ev);
+
+        Assert.Equal(new[] { plain, star, coMain, main }, ev.Card);
+
+        // The same bill on an ordinary night: the star takes the co-main.
+        var ordinary = Card(w, p, Bout(f[0], f[1]), Bout(f[2], f[3]), Bout(f[4], f[5]), Bout(f[6], f[7]));
+        var hisBout = ordinary.Card[0];
+        RunningOrder.Arrange(w, ordinary);
+        Assert.Same(hisBout, ordinary.Card[^2]);
     }
 
     [Fact]
