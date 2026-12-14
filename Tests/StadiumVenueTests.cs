@@ -56,19 +56,32 @@ public class StadiumVenueTests
     }
 
     [Fact]
-    public void ARegionalOrCityCard_NeverFitsAStadium()
+    public void ARegionalOrCityCard_NeverFitsAStadium_EvenWithACrowdThatWouldFillIt()
     {
         var w = Build(5);
+        var promo = w.Promotions.Values.Where(p => OrgSizing.SizeOf(p) <= OrgSize.Regional && p.Id != w.PlayerPromotion)
+            .OrderBy(p => p.Id.Value).First();
+        int bites = 0;
         foreach (var s in Venues.Stadiums)
         {
             var city = w.Cities.Values.First(c => c.Name == s.City);
-            var rooms = w.Venues.Values.Where(v => v.City == city.Id).ToList();
-            var promo = w.Promotions.Values.First(p => OrgSizing.SizeOf(p) <= OrgSize.Regional && p.Id != w.PlayerPromotion);
+            var rooms = w.Venues.Values.Where(v => v.City == city.Id).OrderBy(v => v.Id.Value).ToList();
+            var stadium = rooms.Single(Financials.IsStadium);
+            // A small house's night is a Fight Night (its biggest tier): even a crowd that sells the stadium out
+            // leaves it in a hall.
+            Assert.Equal(EventTier.FightNight, OrgPerks.MaxEventTier(promo));
             var ev = new Event { Id = new EventId(9_000), Name = "T", Promotion = promo.Id, Date = w.CurrentDate.AddDays(30), Tier = EventTier.FightNight };
-            // whatever a small house's crowd is, the rule books the stadium only when it fills half
-            Assert.NotEqual(s.Name, RoomFit.Choose(w, ev, rooms, 12_000)!.Name);
-            Assert.NotEqual(s.Name, RoomFit.Choose(w, ev, rooms, 3_000)!.Name);
+            Assert.False(Financials.IsStadium(RoomFit.Choose(w, ev, rooms, stadium.Capacity)));
+            // ...which is the gate at work: where the stadium out-nets every hall on that crowd at pay-per-view prices
+            // (the bigger stadiums, even at a small house's ticket), the same crowd on a pay-per-view night takes it.
+            var occasion = new Event { Id = new EventId(9_001), Name = "T", Promotion = promo.Id, Date = w.CurrentDate.AddDays(30), Tier = EventTier.Ppv };
+            if (rooms.Where(v => v != stadium).All(v => Financials.DoorNet(w, occasion, v, stadium.Capacity) < Financials.DoorNet(w, occasion, stadium, stadium.Capacity)))
+            {
+                Assert.Same(stadium, RoomFit.Choose(w, occasion, rooms, stadium.Capacity));
+                bites++;
+            }
         }
+        Assert.True(bites >= 3, $"the gate was tested against a stadium that would win in only {bites} towns");
     }
 
     private static Promotion House(World w, string abbr) => w.Promotions.Values.Single(p => p.Abbreviation == abbr);
@@ -143,35 +156,104 @@ public class StadiumVenueTests
     }
 
     [Fact]
-    public void AStadiumNight_CostsMoreAHead_AndTheQuoteIsTheBill()
+    public void TheCardDesksQuote_ForAStadium_IsTheSettledBill()
     {
+        // The default build hands the player the AFC (Las Vegas). He books his own pay-per-view in the Mojave Bowl.
         var w = Build(5);
-        var afc = House(w, "AFC");
+        var booking = new PlayerBooking();
+        var mine = w.Get(w.PlayerPromotion)!;
         var bowl = StadiumIn(w, "Las Vegas");
-        var hall = HallIn(w, bowl.City);
-        var inBowl = Night(w, afc, bowl, EventTier.Ppv);
-        var inHall = Night(w, afc, hall, EventTier.Ppv);
-        var bowlFin = Financials.Compute(w, inBowl);
-        var hallFin = Financials.Compute(w, inHall);
-        // Production less the hire, a head: a stadium crowd costs more to stage than an arena's.
-        decimal bowlHead = (bowlFin.ProductionCost - bowl.Rent).Amount / Math.Max(1, bowlFin.Attendance);
-        decimal hallHead = (hallFin.ProductionCost - hall.Rent).Amount / Math.Max(1, hallFin.Attendance);
-        Assert.True(bowlHead > hallHead);
-        // What the box office charges is what the door net quotes: the same production and hire.
-        int demand = Financials.Demand(w, inBowl);
-        Assert.Equal(bowlFin.GateRevenue.Amount - bowlFin.ProductionCost.Amount, Financials.DoorNet(w, inBowl, bowl, demand));
+        var ev = booking.CreateEvent(w, w.CurrentDate.AddDays(45), tier: EventTier.Ppv, city: bowl.City);
+        foreach (var pair in ReadyPairs(w, mine, ev, 3))
+            Assert.True(booking.AddBout(w, ev, pair.Red, pair.Blue, 3, false, out var err), err);
+        Assert.True(booking.SetVenue(w, ev, bowl.Id, out var why), why);
+
+        var quote = booking.Project(w, ev);
+        const decimal ppvProduction = 1.4m;
+        // The quoted hire is the stadium's stored hire, build-out included; production is 20 a head (a hall's 12 plus
+        // the stadium's 8), before the pay-per-view multiplier.
+        Assert.Equal(bowl.Rent, quote.Rent);
+        Assert.True(quote.Rent.Amount > Financials.StadiumBuildOut);
+        Assert.Equal((10_000m + quote.Attendance * 20m) * ppvProduction, quote.Production.Amount);
+
+        new WorldTick().RunEventLive(w, ev, playByPlay: false);
+        var bill = ev.Financials!;
+        Assert.Equal(bowl.Id, ev.VenueId);   // the player's room is his: nothing moved it
+        // The bill: the same hire and the same 20 a head on the crowd that came.
+        Assert.Equal(quote.Rent.Amount, bill.ProductionCost.Amount - (10_000m + bill.Attendance * 20m) * ppvProduction);
+    }
+
+    private static List<(FighterId Red, FighterId Blue)> ReadyPairs(World w, Promotion p, Event ev, int n)
+    {
+        var pairs = new List<(FighterId, FighterId)>();
+        var used = new HashSet<FighterId>();
+        foreach (var d in p.Divisions.OrderBy(d => d.Sex).ThenBy(d => d.WeightClass))
+        {
+            var men = w.RosterOf(p.Id).Where(f => d.Matches(f) && f.IsMatchReady(ev.Date) && !used.Contains(f.Id))
+                .OrderBy(f => f.Id.Value).Take(2).ToList();
+            if (men.Count < 2) continue;
+            pairs.Add((men[0].Id, men[1].Id));
+            used.Add(men[0].Id); used.Add(men[1].Id);
+            if (pairs.Count == n) break;
+        }
+        return pairs;
     }
 
     [Fact]
     public void TheDefaultRoomPickers_NeverChooseAStadium()
     {
+        // In the real atlas these pickers cannot reach a stadium anyway: PickVenueIn's estimate tops out near 14,000
+        // (190 + 38 a prestige point + 900 + 78 a point of city fame + 14 of regional), and PickVenue aims at
+        // 220 seats a prestige point (22,000 at most), both nearer some hall than the smallest stadium. So the test
+        // builds the town where one would: the AFC at full fame in a Las Vegas whose arena and forum are gone, with
+        // only the club hall (about 1,200 seats) beside a 25,000-seat stadium. Without the filters both pickers
+        // would choose the stadium.
         var w = Build(5);
-        foreach (var p in w.Promotions.Values.Where(p => !p.Defunct))
-        {
-            Assert.False(Financials.IsStadium(WorldMap.PickVenue(w, p)));
-            foreach (var s in Venues.Stadiums)
-                Assert.False(Financials.IsStadium(WorldMap.PickVenueIn(w, p, w.Cities.Values.First(c => c.Name == s.City).Id)));
-        }
+        var afc = House(w, "AFC");
+        var vegas = afc.HomeCity!.Value;
+        afc.Prestige = 100;
+        foreach (var c in w.Cities.Values.Where(c => c.Region == afc.BaseRegion)) afc.PopularityByCity[c.Id] = 100;
+        foreach (var v in w.Venues.Values.Where(v => w.Get(v.City)!.Region == afc.BaseRegion && v.Capacity > 1_500 && !Financials.IsStadium(v)).ToList())
+            w.Venues.Remove(v.Id);
+        var bowl = w.Venues.Values.Single(v => v.City == vegas && Financials.IsStadium(v));
+        bowl.Capacity = Venues.StadiumFloor;
+        int expected = 190 + 100 * 38 + 900 + Reputation.OrgInCity(afc, vegas) * 78 + Reputation.OrgInRegion(w, afc, afc.BaseRegion) * 14;
+        var hall = w.Venues.Values.Where(v => v.City == vegas && !Financials.IsStadium(v)).OrderByDescending(v => v.Capacity).First();
+        Assert.True(Math.Abs(bowl.Capacity - expected) < Math.Abs(hall.Capacity - expected));   // the bowl is the nearer fit
+        Assert.True(w.Venues.Values.Where(v => w.Get(v.City)!.Region == afc.BaseRegion)
+            .All(v => Financials.IsStadium(v) || Math.Abs(v.Capacity - 100 * 220) > Math.Abs(bowl.Capacity - 100 * 220)));
+
+        Assert.False(Financials.IsStadium(WorldMap.PickVenueIn(w, afc, vegas)));
+        Assert.False(Financials.IsStadium(WorldMap.PickVenue(w, afc)));
+    }
+
+    [Fact]
+    public void ThePlayersNewCard_NeverOpensInAStadium_EvenWhenOneWouldNetMore_AndTheDeskSaysSo()
+    {
+        // The player runs the AFC in Las Vegas. His arena is shrunk to 8,000 seats so that a super-card headlined by
+        // the most famous men in the sport would fit the 32,000-seat bowl by the AI's rule (the test bites).
+        var w = Build(5);
+        var booking = new PlayerBooking();
+        var mine = w.Get(w.PlayerPromotion)!;
+        var vegas = mine.HomeCity!.Value;
+        var bowl = w.Venues.Values.Single(v => v.City == vegas && Financials.IsStadium(v));
+        HallIn(w, vegas).Capacity = 8_000;
+        foreach (var f in w.RosterOf(mine.Id)) f.Intangibles.Popularity = 100;
+
+        var ev = booking.CreateEvent(w, w.CurrentDate.AddDays(45), tier: EventTier.SuperCard, city: vegas);
+        Assert.False(Financials.IsStadium(w.Get(ev.VenueId!.Value)));   // the new card's room: never the bowl
+        foreach (var pair in ReadyPairs(w, mine, ev, 3))
+            Assert.True(booking.AddBout(w, ev, pair.Red, pair.Blue, 3, false, out var err), err);
+        int demand = Financials.Demand(w, ev);
+        Assert.True(demand >= RoomFit.MinFill * bowl.Capacity, $"demand {demand}");
+        Assert.Same(bowl, RoomFit.Pick(w, ev, vegas));   // the AI's rule would take the bowl for this card
+        Assert.False(Financials.IsStadium(PlayerBooking.FittedRoom(w, mine, ev, vegas)));
+        Assert.DoesNotContain(booking.VenueOptions(w, ev), o => o.SimPick && o.Venue == bowl.Id);
+
+        // The desk says the bowl would net more, in its own words; he may book it himself.
+        Assert.Contains(booking.Project(w, ev).Risks, r => r.Kind == BookingRiskKind.RoomTooSmall && r.Text.StartsWith(bowl.Name));
+        Assert.True(booking.SetVenue(w, ev, bowl.Id, out var why), why);
+        Assert.Equal(bowl.Id, ev.VenueId);
     }
 
     [Fact]
@@ -216,6 +298,47 @@ public class StadiumVenueTests
             Assert.Same(bowl, RoomFit.RaiseTradition(w, afc, ev));
             Assert.Equal(hall.Id, ev.VenueId);
         }
+    }
+
+    [Fact]
+    public void AnAiFlagship_IsAnnouncedInItsTownsStadium_AndMovesOnTheNightWithTheNews()
+    {
+        // An all-AI world ticked to the AFC's July flagship, announced two months out, with the house's men at full
+        // fame: the crowd fills the Mojave Bowl and it nets more than the arena, so the night is announced there
+        // (ForwardCalendar's announcement calls RoomFit.RaiseTradition).
+        var w = Build(5);
+        w.PlayerPromotion = default;
+        foreach (var p in w.Promotions.Values) p.IsPlayerControlled = false;
+        var afc = House(w, "AFC");
+        var vegas = afc.HomeCity!.Value;
+        var bowl = w.Venues.Values.Single(v => v.City == vegas && Financials.IsStadium(v));
+        var hall = HallIn(w, vegas);
+        var tick = new WorldTick();
+        Event? flagship = null;
+        for (int week = 0; week < 40 && flagship is null; week++)
+        {
+            foreach (var f in w.RosterOf(afc.Id)) f.Intangibles.Popularity = 100;
+            tick.AdvanceWeek(w);
+            flagship = w.Events.Values.FirstOrDefault(e => e.Promotion == afc.Id && e.Status == EventStatus.Scheduled && SignatureEvents.IsSignature(w, e));
+        }
+        Assert.NotNull(flagship);
+        Assert.Equal(bowl.Id, flagship!.VenueId);
+
+        // The crowd goes away before the night (nobody has heard of the men; a lever on the hype shrinks it to about
+        // the arena's size): on the night it goes back to the town's arena, and the news says so.
+        foreach (var f in w.RosterOf(afc.Id)) f.Intangibles.Popularity = 0;
+        flagship.HypeBonus = -1;
+        Assert.True(Financials.DoorNet(w, flagship, hall, Financials.Demand(w, flagship)) > Financials.DoorNet(w, flagship, bowl, Financials.Demand(w, flagship)));
+        ForwardCalendar.FitRoomOnTheNight(w, flagship);
+        Assert.Equal(hall.Id, flagship.VenueId);
+        Assert.Contains(w.News, n => n.AboutEvent == flagship.Id && n.Headline == $"{flagship.Name} moves to {hall.Name}");
+
+        // ...and back up to the bowl if the crowd returns, with its own headline.
+        foreach (var f in w.RosterOf(afc.Id)) f.Intangibles.Popularity = 100;
+        flagship.HypeBonus = 0;
+        ForwardCalendar.FitRoomOnTheNight(w, flagship);
+        Assert.Equal(bowl.Id, flagship.VenueId);
+        Assert.Contains(w.News, n => n.AboutEvent == flagship.Id && n.Headline == $"{flagship.Name} moves to {bowl.Name}");
     }
 
     [Fact]

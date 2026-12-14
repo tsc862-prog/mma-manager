@@ -61,11 +61,13 @@ public static class RoomFit
 
     /// <summary>
     /// The room in <paramref name="city"/> for <paramref name="ev"/> as it stands (main event known; the undercard
-    /// does not move the crowd). Null when the city has no rooms.
+    /// does not move the crowd). Null when the city has no rooms. <paramref name="stadiums"/> false leaves the
+    /// stadiums out whatever the tier (the player's default room: he books a stadium himself or not at all).
     /// </summary>
-    public static Venue? Pick(World world, Event ev, CityId city)
+    public static Venue? Pick(World world, Event ev, CityId city, bool stadiums = true)
     {
-        var rooms = world.Venues.Values.Where(v => v.City == city).OrderBy(v => v.Id.Value).ToList();
+        var rooms = world.Venues.Values.Where(v => v.City == city && (stadiums || !Financials.IsStadium(v)))
+            .OrderBy(v => v.Id.Value).ToList();
         if (rooms.Count == 0) return null;
         // The night's own model. In the card's own city that is exactly what the box office will compute (the
         // clash with a rival's card that week included); in another city, the same card staged there.
