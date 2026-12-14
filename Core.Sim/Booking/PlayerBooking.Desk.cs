@@ -410,10 +410,13 @@ public sealed partial class PlayerBooking
     /// house's biggest draw free that night (match-ready, in deal, on no other card; the box office's own headliner
     /// term, public facts only). A house with nobody free keeps the old estimate (<see cref="WorldMap.PickVenueIn"/>,
     /// which assumes a typical headliner). Read-only: this never moves the card.
+    /// <para>Never a stadium (<see cref="Financials.IsStadium"/>), whatever the card's tier: a stadium's hire runs past a
+    /// million, and the player books one himself from the room list or not at all. When one in town would net more on
+    /// the night's crowd, the desk says so (<see cref="BookingRiskKind.RoomTooSmall"/>).</para>
     /// </summary>
     public static Venue? FittedRoom(World world, Promotion promo, Event ev, CityId city)
     {
-        if (ev.Card.Count > 0) return RoomFit.Pick(world, ev, city);
+        if (ev.Card.Count > 0) return RoomFit.Pick(world, ev, city, stadiums: false);
         var star = world.RosterOf(promo.Id)
             .Where(f => !f.LocalTalent && f.IsMatchReady(ev.Date) && !BookedElsewhere(world, ev, f.Id)
                         && !Contracts.DealWindow.OutOfDeal(world, f))
@@ -429,7 +432,7 @@ public sealed partial class PlayerBooking
             MainCardFights = ev.MainCardFights,
             Card = { new Fight { Id = default, RedCorner = star.Id, BlueCorner = star.Id } },
         };
-        return RoomFit.Pick(world, staged, city);
+        return RoomFit.Pick(world, staged, city, stadiums: false);
     }
 
     // A stand-in for the card in another room, for read-only projections. It
@@ -802,12 +805,36 @@ public sealed partial class PlayerBooking
 
         if (venue is not null && ev.Card.Count > 0)
         {
+            bool tooBig = false;
             if (demand > venue.Capacity * 115 / 100)
                 risks.Add(new(BookingRiskKind.RoomTooSmall,
                     $"{venue.Name} holds {venue.Capacity:N0}; about {demand - venue.Capacity:N0} more want in. A bigger room would sell them."));
             else if (attendance < venue.Capacity / 2)
+            {
+                tooBig = true;
                 risks.Add(new(BookingRiskKind.RoomTooBig,
-                    $"{venue.Name} will be about {100 - attendance * 100 / Math.Max(1, venue.Capacity)}% empty ({attendance:N0} of {venue.Capacity:N0}); the rent is {Financials.RentOf(world, venue)} either way."));
+                    $"{venue.Name} will be about {100 - attendance * 100 / Math.Max(1, venue.Capacity)}% empty ({attendance:N0} of {venue.Capacity:N0}); the {(Financials.IsStadium(venue) ? "hire, build-out included," : "rent")} is {Financials.RentOf(world, venue)} either way."));
+            }
+
+            // A stadium in town is never the default (FittedRoom): say when one would net more on this crowd, priced
+            // as the box office prices the night (hire with the build-out, the stadium's staging). The best one only.
+            // Never beside a too-big warning: a crowd under half a hall cannot fill half a stadium either (the largest
+            // hall is about 21,000 seats, the floor for a stadium 25,000); the guard keeps the two lines exclusive
+            // whatever the atlas holds.
+            if (!tooBig && !Financials.IsStadium(venue))
+            {
+                decimal here = Financials.DoorNet(world, ev, venue, demand);
+                var better = world.Venues.Values
+                    .Where(v => v.City == venue.City && Financials.IsStadium(v) && demand >= RoomFit.MinFill * v.Capacity)
+                    .Select(v => (Room: v, Gain: Financials.DoorNet(world, ev, v, demand) - here))
+                    .Where(x => x.Gain > 0)
+                    .OrderByDescending(x => x.Gain).ThenBy(x => x.Room.Id.Value)
+                    .FirstOrDefault();
+                if (better.Room is { } stadium)
+                    risks.Add(new(BookingRiskKind.RoomTooSmall,
+                        $"{stadium.Name} ({stadium.Capacity:N0} seats) stands in town: on this crowd it would net about "
+                        + $"{new Money(Math.Round(better.Gain / 1_000m) * 1_000m)} more at the door than {venue.Name}, its {Financials.RentOf(world, stadium)} hire and build-out included."));
+            }
         }
 
         if (padding.WouldPad)

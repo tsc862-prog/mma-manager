@@ -74,13 +74,18 @@ namespace MmaManager.Tests;
 /// (no screen and no belt changes anything a 1996 digest reads); the other three move, through belts won and kept where a
 /// small house is known and, later, its first screens (not measured site by site). modern-player-4-y2 recaptured again
 /// after merging main ccd2a4f (world/player-platform mail on top of fame travel).
+/// Recaptured on db/big-venues (twelve stadium-scale rooms are added at build, after history, so no other id moves; an
+/// AI house stages only its pay-per-view-tier nights there, its flagship and its superfights, and a stadium is hired and
+/// staffed like one): both modern pins move (the venue rows themselves, then the gates of the nights that move up); no
+/// Origins pin moves. Values equal CI's on fc2bc6b; recaptured again on 51d0c8b (two stadiums renamed: the hire hashes the
+/// name and the venue rows are in the digest; the player's new card no longer opens in a stadium); event and fighter counts recounted with TICK_IDENTITY_OUT on the branch.
 /// </summary>
 public class TickIdentityTests
 {
     private static readonly Dictionary<string, string> Expected = new(StringComparer.Ordinal)
     {
-        ["modern-ai-11-y2"] = "B5C1E9C56E19277F087B",   // 2027-12-30, 4635 events, 7543 fighters
-        ["modern-player-4-y2"] = "3A29362F3C66A43C53E9",   // 2027-12-30, 4584 events, 7567 fighters
+        ["modern-ai-11-y2"] = "123CE9F8FA674ED1C8A0",   // 2027-12-30, 4635 events, 7543 fighters
+        ["modern-player-4-y2"] = "ADBE9F67805D5B5E4011",   // 2027-12-30, 4584 events, 7575 fighters
         ["origins-player-3-y4"] = "F572D25439AA44611209",   // 1996-12-27, 68 events, 177 fighters
         ["origins-player-8-y10"] = "72819CCC80053DE57556",   // 2002-12-20, 193 events, 311 fighters
         ["origins-observer-5-y10"] = "B623CA75E4DD74ED6647",   // 2002-12-20, 306 events, 420 fighters
