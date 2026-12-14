@@ -40,8 +40,9 @@ public class PersonaStampTests
     // so today's draws, gates and banks differ inside twelve weeks and the Modern pin moves whole. The Origins world is identical.)
     // (Re-pinned on world/stars-main-card: an AI card now runs its best-known names on the main card (Booking.RunningOrder),
     // so popularity gains and the fight-week rolls that walk the card in order differ inside twelve weeks and the Modern pin
-    // moves whole. The Origins world is identical.)
-    private const string ModernNoCatalog12Weeks = "4F01C0C93DF876DA";
+    // moves whole. The Origins world is identical. Re-pinned again after review: the co-main is held and the running
+    // order runs before the network, so the Modern pin moves again.)
+    private const string ModernNoCatalog12Weeks = "2B801538824D47B7";
     private const string OriginsNoCatalog12Weeks = "5AF296CA832E8562";
 
     // Who exists, how famous, how they did, where they are, plus every house's bank and the size of the record.

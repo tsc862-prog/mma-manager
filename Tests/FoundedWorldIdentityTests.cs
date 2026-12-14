@@ -18,15 +18,18 @@ namespace MmaManager.Tests;
 /// close undercards and now sorts them, so the order of Event.Card differs (same bouts). w6 moves as in TickIdentityTests:
 /// the draws fight on the main card and the fight-week rolls walk the card in its new order. The w0 values were read from
 /// the CI failure log; the w6 values were recaptured locally with FOUNDED_IDENTITY_OUT (the local w0 matched CI exactly).
+/// Recaptured again after review (the co-main held, the running order before the network, and day one's undercard
+/// fill posting no network news, as the rest of SeedOpening posts nothing): w0 from the CI failure log, w6 locally
+/// (the local w0 matched CI again).
 /// </summary>
 public class FoundedWorldIdentityTests
 {
     private static readonly Dictionary<string, string> Expected = new(StringComparer.Ordinal)
     {
-        ["founded-womens-31-w0"] = "D38459C5E39DEAB3C477",    // 2026-01-01, 6216 fighters
-        ["founded-womens-31-w6"] = "C4E9A39304FFE6DAC7B5",    // 2026-02-12, 3924 events, 6334 fighters
-        ["founded-menonly-32-w0"] = "DF2C48C189AFB7B434E7",   // 2026-01-01, 5055 fighters
-        ["founded-menonly-32-w6"] = "DD22B0158A95A67DACA2",   // 2026-02-12, 3562 events, 5171 fighters
+        ["founded-womens-31-w0"] = "874AFBF59FE8F03C3687",    // 2026-01-01, 6216 fighters
+        ["founded-womens-31-w6"] = "65CE4EF5758E9C298894",    // 2026-02-12, 3924 events, 6325 fighters
+        ["founded-menonly-32-w0"] = "5198ECE8352C8AE18E39",   // 2026-01-01, 5055 fighters
+        ["founded-menonly-32-w6"] = "477EBAAEBE41A9F28F42",   // 2026-02-12, 3562 events, 5166 fighters
     };
 
     public static IEnumerable<object[]> Cases() => new[] { "founded-womens-31", "founded-menonly-32" }.Select(k => new object[] { k });
