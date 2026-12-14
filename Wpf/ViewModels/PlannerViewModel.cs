@@ -67,7 +67,7 @@ public sealed class PlannerViewModel : ObservableObject
         {
             if (_world is null) return;
             var eid = new EventId(id);
-            if (_world.Get(eid) is { } ev && ev.Promotion == _world.PlayerPromotion && OpenMyCard is not null) OpenMyCard(eid);
+            if (_world.Get(eid) is { } ev && PlayerHouse.Is(_world, ev.Promotion) && OpenMyCard is not null) OpenMyCard(eid);
             else AppCommands.OpenEvent.Execute(id);
         });
     }
@@ -436,7 +436,7 @@ public sealed class PlannerViewModel : ObservableObject
         // Deals that end with this card (his last fight on the deal is on it).
         var ending = ev.Card.SelectMany(f => new[] { f.RedCorner, f.BlueCorner })
             .Select(id => w.Get(id))
-            .Where(f => f?.Contract is { FightsRemaining: 1 } k && k.Promotion == w.PlayerPromotion)
+            .Where(f => f?.Contract is { FightsRemaining: 1 } k && PlayerHouse.Is(w, k.Promotion))
             .Select(f => f!.LastName).ToList();
 
         CardTone tone; string status;
@@ -662,7 +662,7 @@ public sealed class PlannerViewModel : ObservableObject
             });
         }
         // Flagships due inside the horizon that are not announced yet: the month is public (every year).
-        foreach (var p in w.Promotions.Values.Where(p => !p.Defunct && p.Id != w.PlayerPromotion).OrderByDescending(p => p.Prestige.Value))
+        foreach (var p in w.Promotions.Values.Where(p => !p.Defunct && !PlayerHouse.Is(w, p.Id)).OrderByDescending(p => p.Prestige.Value))
         {
             if (seen.Contains(p.Id.Value) || SignatureEvents.MonthOf(p) is not { } month || SignatureEvents.NameOf(p) is not { } name) continue;
             for (int k = 0; k < MonthsAhead; k++)

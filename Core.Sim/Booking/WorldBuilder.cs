@@ -164,6 +164,14 @@ public sealed class WorldBuilder
         public static Options OriginsObserver(ulong seed) => Origins(seed) with { Observer = true };
 
         /// <summary>
+        /// Today's world with no house of the player's: he watches the sport (<see cref="World.HasPlayer"/> is
+        /// false). No promotion index matches, so every designed house is built as the AI's, exactly as when the
+        /// player takes over another: front office, face of the company and opening calendar included. Not
+        /// <see cref="Observer"/> (the Origins flag), which today's build refuses.
+        /// </summary>
+        public static Options ModernObserver(ulong seed) => new() { Seed = seed, PlayerPromotionIndex = -1 };
+
+        /// <summary>
         /// No player house on day one (<see cref="OriginsObserver"/>): every promotion is built as the AI's and
         /// <see cref="PlayerPromotionIndex"/> and <see cref="Founding"/> are ignored. Origins only (today's
         /// build refuses it).

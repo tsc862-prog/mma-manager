@@ -8,8 +8,8 @@ namespace MmaManager.Wpf;
 /// <summary>
 /// `MmaManager.Wpf --closecheck`: a closed window must be let go. In a shown (off-screen) shell, every
 /// desktop app is opened, laid out, closed and opened and closed again, in three worlds that between them
-/// install every app (today's quick start; Origins from ringside: Ringside and The Story So Far; an
-/// Origins house just founded: the Open Tryout). Only weak references to the closed screens are kept;
+/// install every app (today's quick start; Origins from ringside: Ringside and The Story So Far; today's
+/// sport from ringside; an Origins house just founded: the Open Tryout). Only weak references to the closed screens are kept;
 /// after a full collection each one must be gone, while the shell itself is still running. The modal
 /// windows (the Table, fight night, new game, load, found a promotion, a message) get the same test.
 /// A closed screen that stays alive keeps its bindings on the shared view model live for the rest of
@@ -20,13 +20,14 @@ internal static class CloseCheckHarness
 {
     private static readonly Size Desk = new(1500, 950);
 
-    public static int Run(bool hold = false)
+    public static int Run(bool hold = false, string[]? only = null)
     {
         int checkedCount = 0;
         var alive = new List<string>();
 
         foreach (var (label, setup) in Worlds())
         {
+            if (only is not null && !only.Contains(label)) continue;   // `--only a,b`: just these worlds
             var win = new MainWindow();
             var vm = (MainViewModel)win.DataContext;
             setup(vm);
@@ -91,6 +92,12 @@ internal static class CloseCheckHarness
     {
         yield return ("today", vm => vm.AdvanceMonthCommand.Execute(null));
         yield return ("ringside", vm => vm.StartWorld(Core.Sim.Booking.WorldBuilder.Options.OriginsObserver(1993), "Ringside."));
+        // Today's sport from ringside: Ringside (today's version) and the world apps, a week in.
+        yield return ("watch", vm =>
+        {
+            vm.StartWorld(Core.Sim.Booking.WorldBuilder.Options.ModernObserver(42), NewGameWindow.WatchSummary);
+            vm.AdvanceWeekCommand.Execute(null);
+        });
         yield return ("founded", vm =>
         {
             vm.StartWorld(Core.Sim.Booking.WorldBuilder.Options.OriginsObserver(1993), "Ringside.");

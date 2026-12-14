@@ -18,7 +18,7 @@ public sealed class ShortlistRow
         Name = f.FullName;
         Detail = $"{FighterRow.DivisionLabel(f)}  ·  {f.AgeOn(w.CurrentDate)}y  ·  {f.Record}  ·  Sct {FighterRow.Scouted(w, f)}";
         Status = f.Contract is { } c
-            ? (c.Promotion == w.PlayerPromotion ? "on OUR roster" : $"signed to {w.Get(c.Promotion)?.Abbreviation ?? "?"}")
+            ? (PlayerHouse.Is(w, c.Promotion) ? "on OUR roster" : $"signed to {w.Get(c.Promotion)?.Abbreviation ?? "?"}")
             : f.Status == FighterStatus.Retired ? "retired" : "FREE AGENT";
         IsFreeAgent = f.Contract is null && f.Status != FighterStatus.Retired;
     }

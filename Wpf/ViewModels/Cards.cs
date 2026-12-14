@@ -86,8 +86,8 @@ public sealed class FighterCardModel : Controls.ICardKey
         if (c is not null && w.Get(c.Promotion) is { } org)
         {
             _org = org;
-            Affiliation = org.Id == w.PlayerPromotion ? $"{org.Abbreviation} · your promotion" : $"{org.Abbreviation} · {org.Name}";
-            IsMine = org.Id == w.PlayerPromotion;
+            Affiliation = PlayerHouse.Is(w, org.Id) ? $"{org.Abbreviation} · your promotion" : $"{org.Abbreviation} · {org.Name}";
+            IsMine = PlayerHouse.Is(w, org.Id);
         }
         else Affiliation = "Free agent";
         IsShortlisted = w.Shortlist.Contains(f.Id);
