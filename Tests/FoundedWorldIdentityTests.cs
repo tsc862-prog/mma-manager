@@ -14,17 +14,18 @@ namespace MmaManager.Tests;
 /// <see cref="WorldBuilder.OpenPlayerHouse"/>): the mid-game founding left the day-one founding exactly as it was.
 /// Recaptured on db/big-venues: twelve stadium rooms are added at build (after history, so no other id moves), so the
 /// day-one digest moves in all four keys (w0 holds the new venue rows; w6 carries them; no stadium night is booked in six
-/// weeks). w0 equals CI's value; w6 captured with FOUNDED_IDENTITY_OUT on the branch.
+/// weeks). Recaptured again on 51d0c8b (two stadiums renamed; the hire hashes the name). w0 equals CI's value; w6
+/// captured with FOUNDED_IDENTITY_OUT on the branch.
 /// When the sim changes ON PURPOSE, recapture: set FOUNDED_IDENTITY_OUT to a file path and run this class.
 /// </summary>
 public class FoundedWorldIdentityTests
 {
     private static readonly Dictionary<string, string> Expected = new(StringComparer.Ordinal)
     {
-        ["founded-womens-31-w0"] = "BD035EAA4B4176F652B2",    // 2026-01-01, 6216 fighters
-        ["founded-womens-31-w6"] = "40D9FDE628F283BA9E2F",    // 2026-02-12, 3924 events, 6332 fighters
-        ["founded-menonly-32-w0"] = "374C32E8F967851FDAC4",   // 2026-01-01, 5055 fighters
-        ["founded-menonly-32-w6"] = "BCE9A5D39EEFC5DE8984",   // 2026-02-12, 3563 events, 5158 fighters
+        ["founded-womens-31-w0"] = "B04829D3A94ABF37D720",    // 2026-01-01, 6216 fighters
+        ["founded-womens-31-w6"] = "52BA95F509F1E32CD7B7",    // 2026-02-12, 3924 events, 6332 fighters
+        ["founded-menonly-32-w0"] = "40E1AA7A6365F5CC24E4",   // 2026-01-01, 5055 fighters
+        ["founded-menonly-32-w6"] = "9989A425FFF9AAEE1E8D",   // 2026-02-12, 3563 events, 5158 fighters
     };
 
     public static IEnumerable<object[]> Cases() => new[] { "founded-womens-31", "founded-menonly-32" }.Select(k => new object[] { k });
