@@ -12,11 +12,33 @@ public static class Objectives
 {
     /// <summary>
     /// Give the player a fresh set of goals for the year ending <paramref name="deadline"/>. In an Origins
-    /// world the show count fits the house's own cadence (<see cref="ShowsTarget"/>); today's mode asks for six.
+    /// world the show count fits the house's own cadence (<see cref="ShowsTarget"/>); today's mode asks for
+    /// <see cref="ShowsPerYear"/>. <paramref name="shows"/>, when given, is the show target instead (a house founded
+    /// part-way through today's year: <see cref="ShowsForRestOfYear"/>).
     /// </summary>
-    public static void Seed(Promotion promo, DateOnly start, DateOnly deadline, World? world = null)
+    public static void Seed(Promotion promo, DateOnly start, DateOnly deadline, World? world = null, int? shows = null)
     {
-        int shows = world?.Mode == WorldMode.Origins ? ShowsTarget(promo, start, deadline) : 6;
+        int target = shows ?? (world?.Mode == WorldMode.Origins ? ShowsTarget(promo, start, deadline) : ShowsPerYear);
+        SeedWith(promo, start, deadline, target);
+    }
+
+    /// <summary>The shows today's owner asks of a year.</summary>
+    public const int ShowsPerYear = 6;
+
+    /// <summary>
+    /// Today's yearly show target, cut to the part of the year from <paramref name="start"/> to 31 December
+    /// (rounded, at least one): a house founded in September is not asked for six shows by New Year.
+    /// </summary>
+    public static int ShowsForRestOfYear(DateOnly start)
+    {
+        var first = new DateOnly(start.Year, 1, 1);
+        var last = new DateOnly(start.Year, 12, 31);
+        double share = (last.DayNumber - start.DayNumber + 1) / (double)(last.DayNumber - first.DayNumber + 1);
+        return Math.Max(1, (int)Math.Round(ShowsPerYear * share, MidpointRounding.AwayFromZero));
+    }
+
+    private static void SeedWith(Promotion promo, DateOnly start, DateOnly deadline, int shows)
+    {
         promo.Objectives.Add(new Objective
         {
             Kind = ObjectiveKind.StayProfitable,
