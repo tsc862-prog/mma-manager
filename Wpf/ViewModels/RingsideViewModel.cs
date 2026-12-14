@@ -379,18 +379,36 @@ public sealed class RingsideViewModel : ObservableObject
         HousesLine = $"The {Words(Houses.Count).ToLowerInvariant()} biggest of {ordered.Count} houses running today.";
         MoreHousesLine = rest <= 0 ? "" : $"{rest} smaller {(rest == 1 ? "house" : "houses")} below them: every one is in Organizations.";
         // The rise and fall: houses gone since he sat down (folded, or bought by a bigger one).
-        var gone = w.Promotions.Values.Where(p => p.Defunct).OrderBy(p => p.Id.Value).ToList();
-        GoneLine = gone.Count == 0 ? "" : "Gone since you sat down: " + string.Join("; ", gone.Select(g => GoneWhy(w, g))) + ".";
+        // The most recent three by name, the rest as a count.
+        var gone = w.Promotions.Values.Where(p => p.Defunct)
+            .Select(p => (House: p, Deal: Bought(w, p)))
+            .Select(x => (x.House, x.Deal, On: x.Deal?.On ?? LastNight(w, x.House)))
+            .OrderByDescending(x => x.On).ThenByDescending(x => x.House.Id.Value).ToList();
+        GoneLine = gone.Count == 0 ? "" : "Gone since you sat down: "
+            + string.Join("; ", gone.Take(3).Select(g => g.Deal is { } d ? $"{g.House.Name} (bought by {d.Buyer.Abbreviation}, {d.On:MMM yyyy})" : $"{g.House.Name} (closed)"))
+            + (gone.Count > 3 ? $"; and {gone.Count - 3} more" : "") + ".";
     }
 
     /// <summary>"Coastal Combat (bought by UFL)" or "Cape Fury (closed)": read off the sport's own headlines.</summary>
-    internal static string GoneWhy(World w, Promotion gone) =>
-        BuyerOf(w, gone) is { } buyer ? $"{gone.Name} (bought by {buyer.Abbreviation})" : $"{gone.Name} (closed)";
+    /// <summary>The house that bought <paramref name="gone"/> (null: it folded).</summary>
+    internal static Promotion? BuyerOf(World w, Promotion gone) => Bought(w, gone)?.Buyer;
 
-    /// <summary>The house that bought <paramref name="gone"/>, as the sport's headline has it (null: it folded, or the story has scrolled off).</summary>
-    internal static Promotion? BuyerOf(World w, Promotion gone) =>
-        w.News.FirstOrDefault(n => n.Category == NewsCategory.Milestone && n.Headline.EndsWith($" acquires {gone.Name}", StringComparison.Ordinal)) is { } deal
-            ? w.Get(deal.Promotion) : null;
+    /// <summary>
+    /// Who bought <paramref name="gone"/> and when, read off the buyer's ledger ("Acquisition of {name}", the durable
+    /// record the sale writes; the news feed caps at 1000 items, so a headline can scroll off). Null: it folded.
+    /// </summary>
+    private static (Promotion Buyer, DateOnly On)? Bought(World w, Promotion gone)
+    {
+        string line = $"Acquisition of {gone.Name}";
+        foreach (var p in w.Promotions.Values.OrderBy(p => p.Id.Value))
+            if (p.Id != gone.Id && p.Ledger.LastOrDefault(e => e.Category == FinanceCategory.Acquisition && e.Description == line) is { } entry)
+                return (p, entry.Date);
+        return null;
+    }
+
+    /// <summary>When a folded house was last on the calendar (its last night, held or not).</summary>
+    private static DateOnly LastNight(World w, Promotion p) =>
+        w.Events.Values.Where(e => e.Promotion == p.Id).Select(e => e.Date).DefaultIfEmpty(w.StartDate).Max();
 
     /// <summary>
     /// The nights worth knowing about, not every hall show: of the next and the last two weeks, the cards at the
@@ -402,7 +420,8 @@ public sealed class RingsideViewModel : ObservableObject
         NextNights.Clear();
         var today = w.CurrentDate;
         int Weight(Event e) => (w.Get(e.Promotion)?.Prestige.Value ?? 0) + (e.Card.Any(f => f.IsTitleFight) ? 25 : 0);
-        foreach (var e in w.Events.Values.Where(e => e.Status == EventStatus.Completed && e.Date > today.AddDays(-14) && e.Card.Count > 0)
+        // Local club cards (Promotion = default: nobody's show) are left out BEFORE the five are picked.
+        foreach (var e in w.Events.Values.Where(e => e.Status == EventStatus.Completed && e.Date > today.AddDays(-14) && e.Card.Count > 0 && w.Get(e.Promotion) is not null)
                      .OrderByDescending(Weight).ThenByDescending(e => e.Date).ThenBy(e => e.Id.Value).Take(5)
                      .OrderByDescending(e => e.Date).ThenBy(e => e.Id.Value))
         {
@@ -415,7 +434,7 @@ public sealed class RingsideViewModel : ObservableObject
                 CanWatch = e.Format != EventFormat.Tournament,
             });
         }
-        var coming = w.Events.Values.Where(e => e.Status == EventStatus.Scheduled && e.Date >= today && e.Date <= today.AddDays(14) && e.Card.Count > 0)
+        var coming = w.Events.Values.Where(e => e.Status == EventStatus.Scheduled && e.Date >= today && e.Date <= today.AddDays(14) && e.Card.Count > 0 && w.Get(e.Promotion) is not null)
             .OrderByDescending(Weight).ThenBy(e => e.Date).ThenBy(e => e.Id.Value).Take(5).ToList();
 
         // The biggest of them is the big night: its poster leads the hero.
@@ -548,7 +567,7 @@ public sealed class RingsideViewModel : ObservableObject
         var talked = w.Fighters.Values
             .Where(f => f.Status != FighterStatus.Retired && f.Record.Wins + f.Record.Losses + f.Record.Draws > 0)
             .OrderByDescending(f => f.Intangibles.Popularity.Value).ThenBy(f => f.Id.Value)
-            .Take(6);
+            .Take(w.Mode == WorldMode.Origins ? 6 : 8);   // today's sport has more names worth a card
         foreach (var f in talked) Names.Add(new FighterCardModel(f, w, why: Why(w, f)));
     }
 

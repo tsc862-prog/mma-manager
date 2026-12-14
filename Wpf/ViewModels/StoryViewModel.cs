@@ -22,7 +22,7 @@ public sealed class ChapterCard
         Headline = c.Headline;
         Body = c.Body;
         When = c.Date.ToString("MMMM yyyy");
-        IsYours = c.Promotion is { } p && p == w.PlayerPromotion;
+        IsYours = c.Promotion is { } p && PlayerHouse.Is(w, p);
         FighterId = c.Fighter?.Value ?? 0;
         PromotionId = c.Promotion?.Value ?? 0;
         Who = string.Join("  ·  ", new[] { c.FighterName, c.PromotionName }.Where(s => !string.IsNullOrEmpty(s)));
@@ -95,7 +95,7 @@ public sealed class StoryViewModel : ObservableObject
         YearLine = $"{w.CurrentDate:MMMM yyyy}  ·  year {year} of the sport you are living through";
 
         var all = OriginsStory.SoFar(w);
-        int yours = all.Count(c => c.Promotion == w.PlayerPromotion);
+        int yours = all.Count(c => PlayerHouse.Is(w, c.Promotion));
         TallyLine = all.Count == 0 ? "Nothing has happened yet that the history books will keep. It will."
             : $"{all.Count} chapter{(all.Count == 1 ? "" : "s")} written so far"
               + (!w.HasPlayer ? ". You are watching from ringside." : yours > 0 ? $", {yours} of them by your house." : ". None by your house yet.");

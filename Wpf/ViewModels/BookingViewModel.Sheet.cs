@@ -375,7 +375,7 @@ public sealed partial class BookingViewModel
             Readiness = $"{ready} · {lastFought}", ReadinessTone = readyTone,
             ReadText = f.LocalTalent ? "Unscouted" : ReadWords.Read(read), ScoutText = scout,
             WinDoes = winDoes, LossRisks = lossRisks,
-            IsYours = f.Contract?.Promotion == w.PlayerPromotion && !f.LocalTalent,
+            IsYours = PlayerHouse.Is(w, f.Contract?.Promotion) && !f.LocalTalent,
             Contract = ContractLines(f, x, titleFight),
         };
     }
@@ -424,7 +424,7 @@ public sealed partial class BookingViewModel
         if (streak >= 2) { w.Add($"makes it {streak + 1} straight"); l.Add($"ends a {streak}-fight win streak"); }
         else if (streak <= -2) { w.Add($"snaps a {-streak}-fight skid"); l.Add($"a {Ordinal(1 - streak)} straight loss"); }
         if (f.Record.TotalBouts == 0) w.Add("a winning debut");
-        if (f.Contract is { FightsRemaining: <= 1 } && f.Contract.Promotion == _world!.PlayerPromotion)
+        if (f.Contract is { FightsRemaining: <= 1 } && PlayerHouse.Is(_world, f.Contract.Promotion))
             w.Add("his price goes up at the table");
         string Say(List<string> xs, string none) => xs.Count == 0 ? none : Cap(string.Join("; ", xs)) + ".";
         return (Lifers.Gendered(f, Say(w, "A win keeps him moving.")), Lifers.Gendered(f, Say(l, "A setback, nothing worse.")));
@@ -435,7 +435,7 @@ public sealed partial class BookingViewModel
     {
         var w = _world!;
         var lines = new List<SheetLine>();
-        if (f.Contract is not { } c || c.Promotion != w.PlayerPromotion || f.LocalTalent) return lines;
+        if (f.Contract is not { } c || !PlayerHouse.Is(w, c.Promotion) || f.LocalTalent) return lines;
         var ev = SelectedEvent!.Model;
         lines.Add(new SheetLine("This fight", $"{c.PursePerFight} to show, {c.WinBonus} more to win"));
         lines.Add(c.FightsRemaining <= 1

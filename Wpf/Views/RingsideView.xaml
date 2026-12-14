@@ -161,15 +161,26 @@
                     </StackPanel>
                 </Border>
 
-                <Border Grid.Column="2" Style="{StaticResource Panel}" VerticalAlignment="Top">
-                    <StackPanel>
-                        <controls:SectionHeader Title="Names people are talking about" Hint="{Binding NamesHint}" />
-                        <ItemsControl ItemsSource="{Binding Names}" ItemTemplate="{StaticResource FighterRowCardTemplate}" Focusable="False" />
-                        <TextBlock Text="Nobody has made a name yet. The first nights will."
-                                   Style="{StaticResource Text.Secondary}" Foreground="{StaticResource TextMuted}"
-                                   Visibility="{Binding HasNames, Converter={StaticResource InverseBoolToVis}}" />
-                    </StackPanel>
-                </Border>
+                <StackPanel Grid.Column="2">
+                    <Border Style="{StaticResource Panel}" Margin="0,0,0,16">
+                        <StackPanel>
+                            <controls:SectionHeader Title="Names people are talking about" Hint="{Binding NamesHint}" />
+                            <ItemsControl ItemsSource="{Binding Names}" ItemTemplate="{StaticResource FighterRowCardTemplate}" Focusable="False" />
+                            <TextBlock Text="Nobody has made a name yet. The first nights will."
+                                       Style="{StaticResource Text.Secondary}" Foreground="{StaticResource TextMuted}"
+                                       Visibility="{Binding HasNames, Converter={StaticResource InverseBoolToVis}}" />
+                        </StackPanel>
+                    </Border>
+                    <!-- Today's sport: the grudges the public knows about -->
+                    <Border Style="{StaticResource Panel}" Margin="0,0,0,16" Visibility="{Binding IsToday, Converter={StaticResource BoolToVis}}">
+                        <StackPanel>
+                            <controls:SectionHeader Title="Bad blood" Hint="The feuds the sport is talking about; booked ones first." />
+                            <ItemsControl ItemsSource="{Binding Feuds}" ItemTemplate="{StaticResource RingsideFeudTemplate}" Focusable="False" />
+                            <TextBlock Text="No feud worth the name right now." Style="{StaticResource Text.Secondary}" Foreground="{StaticResource TextMuted}"
+                                       Visibility="{Binding HasFeuds, Converter={StaticResource InverseBoolToVis}}" />
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
 
                 <StackPanel Grid.Column="4">
                     <Border Style="{StaticResource Panel}" Margin="0,0,0,16">
@@ -182,15 +193,6 @@
                             <ItemsControl ItemsSource="{Binding LastNights}" ItemTemplate="{StaticResource RingsideNightTemplate}" Focusable="False" />
                             <TextBlock Text="{Binding LastEmpty}" Style="{StaticResource Text.Secondary}" Foreground="{StaticResource TextMuted}"
                                        Visibility="{Binding HasLastNights, Converter={StaticResource InverseBoolToVis}}" />
-                        </StackPanel>
-                    </Border>
-                    <!-- Today's sport: the grudges the public knows about -->
-                    <Border Style="{StaticResource Panel}" Margin="0,0,0,16" Visibility="{Binding IsToday, Converter={StaticResource BoolToVis}}">
-                        <StackPanel>
-                            <controls:SectionHeader Title="Bad blood" Hint="The feuds the sport is talking about; booked ones first." />
-                            <ItemsControl ItemsSource="{Binding Feuds}" ItemTemplate="{StaticResource RingsideFeudTemplate}" Focusable="False" />
-                            <TextBlock Text="No feud worth the name right now." Style="{StaticResource Text.Secondary}" Foreground="{StaticResource TextMuted}"
-                                       Visibility="{Binding HasFeuds, Converter={StaticResource InverseBoolToVis}}" />
                         </StackPanel>
                     </Border>
                     <Border Style="{StaticResource Panel}" Margin="0,0,0,16" Visibility="{Binding IsOrigins, Converter={StaticResource BoolToVis}}">

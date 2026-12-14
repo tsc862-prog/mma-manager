@@ -20,7 +20,7 @@ public sealed class GlobalRankRow
         Record = f.Record.ToString();
         RecordSort = FighterRow.RecordKey(f.Record);
         Fame = MmaManager.Core.Sim.Geography.Reputation.FighterBest(w, f);
-        IsPlayer = f.Contract is { } pc && pc.Promotion == w.PlayerPromotion;
+        IsPlayer = f.Contract is { } pc && PlayerHouse.Is(w, pc.Promotion);
     }
     public int FighterId { get; }
     public string Rank { get; }

@@ -414,7 +414,7 @@ public sealed partial class MainViewModel : ObservableObject
         }
         // Cards still open for bouts: from tomorrow (fight night's card is already being run).
         var cards = w.Events.Values
-            .Where(e => e.Status == EventStatus.Scheduled && e.Promotion == w.PlayerPromotion && e.Date > w.CurrentDate)
+            .Where(e => e.Status == EventStatus.Scheduled && PlayerHouse.Is(w, e.Promotion) && e.Date > w.CurrentDate)
             .OrderBy(e => e.Date).ThenBy(e => e.Id.Value).ToList();
         bool OnIt(Event e) => e.Card.Any(x => x.RedCorner == f.Id || x.BlueCorner == f.Id);
         bool CanMake(Event e) => !OnIt(e) && ForwardCalendar.WhyUnavailable(w, e, f.Id) is null;
@@ -645,7 +645,7 @@ public sealed partial class MainViewModel : ObservableObject
     // --- Front office: spend on the selected fighter (own roster only) -------
     /// <summary>Is the selected fighter under contract to the player's promotion?</summary>
     public bool SelectedIsMine =>
-        SelectedFighter?.Model is { } f && _world is not null && f.Contract?.Promotion == _world.PlayerPromotion;
+        SelectedFighter?.Model is { } f && _world is not null && PlayerHouse.Is(_world, f.Contract?.Promotion);
 
     private bool CanRetainSelected =>
         _world is not null && SelectedFighter?.Model is { } f && _world.Get(_world.PlayerPromotion) is { } promo
@@ -963,9 +963,13 @@ public sealed partial class MainViewModel : ObservableObject
         ShowBriefing();
     }
 
-    /// <summary>The player card whose night has arrived (time can't move past it).</summary>
-    private Core.Model.Event? DuePlayerEvent() => _world?.Events.Values
-        .Where(e => e.Status == EventStatus.Scheduled && e.Promotion == _world.PlayerPromotion && e.Date <= _world.CurrentDate)
+    /// <summary>
+    /// The player card whose night has arrived (time can't move past it). None while watching: a watcher's
+    /// PlayerPromotion is id 0, the same id a local club card carries, and the fight-night bar must never run a
+    /// hall show on his behalf (PR #109 review: "Local Fight Night — Las Vegas", ModernObserver(7), 7 May 2026).
+    /// </summary>
+    private Core.Model.Event? DuePlayerEvent() => _world is not { HasPlayer: true } ? null : _world.Events.Values
+        .Where(e => e.Status == EventStatus.Scheduled && PlayerHouse.Is(_world, e.Promotion) && e.Date <= _world.CurrentDate)
         .OrderBy(e => e.Date).ThenBy(e => e.Id.Value)
         .FirstOrDefault();
 
@@ -1175,7 +1179,7 @@ public sealed partial class MainViewModel : ObservableObject
         }
         int unread = _world.Mail.Count(m => !m.Read);
         var next = _world.Events.Values
-            .Where(e => e.Status == EventStatus.Scheduled && e.Promotion == _world.PlayerPromotion)
+            .Where(e => e.Status == EventStatus.Scheduled && PlayerHouse.Is(_world, e.Promotion))
             .OrderBy(e => e.Date).FirstOrDefault();
         string agenda = next is null
             ? "No card on the calendar — the cage is waiting."

@@ -281,7 +281,8 @@ public sealed partial class MainViewModel
 
     /// <summary>
     /// The belts that changed hands since <paramref name="since"/> (read off the titles' own lineages, the biggest
-    /// houses first): "3 belts changed hands: Ana Ruiz won the AFC women's flyweight belt; …". Empty when none did.
+    /// houses first): "3 belts changed hands: Ana Ruiz won the AFC women's flyweight belt; …" (or "was awarded the
+    /// vacant …" when no title bout that day crowned him). Empty when none did.
     /// </summary>
     internal static string BeltsLine(World w, DateOnly since)
     {
@@ -292,8 +293,15 @@ public sealed partial class MainViewModel
             .OrderByDescending(x => x.House!.Prestige.Value).ThenBy(x => x.Reign.WonOn).ThenBy(x => x.Title.Id.Value)
             .ToList();
         if (won.Count == 0) return "";
+        // "Won" only when a title bout that day crowned him; a vacated belt handed to the top contender
+        // (Lifecycle.VacateBelt) was awarded, not won.
+        var fought = w.Events.Values.Where(e => e.Status == EventStatus.Completed && e.Date > since)
+            .SelectMany(e => e.Card.Where(f => f.IsTitleFight && f.Outcome?.Winner is not null)
+                .Select(f => (e.Promotion, f.Outcome!.Winner!.Value, e.Date)))
+            .ToHashSet();
         var named = won.Take(2).Select(x =>
-            $"{x.Champ!.FullName} won the {x.House!.Abbreviation} {FighterRow.TitleDivision(w, x.Title, x.Champ.Sex).ToLowerInvariant()} belt");
+            $"{x.Champ!.FullName} {(fought.Contains((x.Title.Promotion, x.Champ.Id, x.Reign.WonOn)) ? "won the" : "was awarded the vacant")} "
+            + $"{x.House!.Abbreviation} {FighterRow.TitleDivision(w, x.Title, x.Champ.Sex).ToLowerInvariant()} belt");
         return (won.Count == 1 ? "A belt changed hands: " : $"{won.Count} belts changed hands: ")
                + string.Join("; ", named) + (won.Count > 2 ? $"; {won.Count - 2} more in the news." : ".");
     }
@@ -343,7 +351,7 @@ public sealed partial class MainViewModel
     private void WatchNight(int eventId)
     {
         if (_world?.Get(new EventId(eventId)) is not { Status: EventStatus.Completed } ev || ev.Card.Count == 0 || ev.Format == EventFormat.Tournament) return;
-        Watch.Load(_world, ev);
+        Watch.Load(_world, ev, replay: true);
         if (HeadlessAutoBoot) return;   // harness runs drive Watch directly (no window to show)
         var win = new WatchWindow { DataContext = this };
         if (System.Windows.Application.Current?.MainWindow is { IsLoaded: true } owner) win.Owner = owner;

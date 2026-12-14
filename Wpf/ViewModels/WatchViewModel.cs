@@ -147,8 +147,13 @@ public sealed class WatchViewModel : ObservableObject
     /// <summary>Tonight's poster — the cage-side panel shows it until the first walkouts.</summary>
     public ImageSource? Poster { get => _poster; private set => Set(ref _poster, value); }
 
-    /// <summary>Build the broadcast script from a card that has just been run with play-by-play.</summary>
-    public void Load(World world, Event ev)
+    /// <summary>
+    /// Build the broadcast script from a card that has just been run with play-by-play, or (<paramref name="replay"/>)
+    /// a finished night watched back from Ringside: then the tale of the tape reads as of THAT night (age on the
+    /// event date, the record before the bout, read back off the bout history) and drops what cannot be read back
+    /// (form, which is only kept as of today).
+    /// </summary>
+    public void Load(World world, Event ev, bool replay = false)
     {
         _timer.Stop();
         _script.Clear();
@@ -177,6 +182,11 @@ public sealed class WatchViewModel : ObservableObject
             _script.Add(Intro("Action", $"{ev.Card.Count} bout{(ev.Card.Count == 1 ? "" : "s")} tonight, and it all builds to the main event — {mainRed.FullName} against {mainBlue.FullName}."));
 
         _rowByBout.Clear();
+        // A night watched back: every finished bout's date, to take later results back off today's records.
+        var dates = replay
+            ? world.Events.Values.Where(e => e.Status == EventStatus.Completed)
+                .SelectMany(e => e.Card.Select(x => (x.Id, e.Date, Fight: x))).ToDictionary(x => x.Id, x => (x.Date, x.Fight))
+            : null;
         for (int i = 0; i < ev.Card.Count; i++)
         {
             var f = ev.Card[i];
@@ -189,7 +199,7 @@ public sealed class WatchViewModel : ObservableObject
                 Kind = kind, BoutIndex = i, Text = text,
                 Segments = CornerText.Segment(text, red, blue),
             };
-            _bouts.Add(BuildCard(world, ev, f, r, b));
+            _bouts.Add(BuildCard(world, ev, f, r, b, replay ? (fighter => RecordBefore(fighter, ev, dates!)) : null));
             _rowByBout.Add(new WatchCardRow
             {
                 Order = $"{CardBilling.Position(i, ev.Card.Count)}",
@@ -214,8 +224,30 @@ public sealed class WatchViewModel : ObservableObject
         HasCard = _script.Count > 0;
     }
 
-    private static WatchBoutCard BuildCard(World world, Event ev, Fight f, Fighter? r, Fighter? b)
+    /// <summary>
+    /// His record going into <paramref name="ev"/>: today's tally less every result from that night on (read off his
+    /// bout history; a bout the index does not know is left counted).
+    /// </summary>
+    private static FightRecord RecordBefore(Fighter who, Event ev, Dictionary<FightId, (DateOnly Date, Fight Fight)> dates)
     {
+        var rec = new FightRecord { Wins = who.Record.Wins, Losses = who.Record.Losses, Draws = who.Record.Draws, NoContests = who.Record.NoContests };
+        foreach (var id in who.BoutHistory)
+        {
+            if (!dates.TryGetValue(id, out var at) || at.Date < ev.Date || at.Fight.Outcome is not { } o) continue;
+            if (o.Method == FightMethod.NoContest) rec.NoContests--;
+            else if (o.Winner is not { } win) rec.Draws--;
+            else if (win == who.Id) rec.Wins--;
+            else rec.Losses--;
+        }
+        rec.Wins = Math.Max(0, rec.Wins); rec.Losses = Math.Max(0, rec.Losses);
+        rec.Draws = Math.Max(0, rec.Draws); rec.NoContests = Math.Max(0, rec.NoContests);
+        return rec;
+    }
+
+    private static WatchBoutCard BuildCard(World world, Event ev, Fight f, Fighter? r, Fighter? b, Func<Fighter, FightRecord>? recordAsOf = null)
+    {
+        bool replay = recordAsOf is not null;
+        var asOf = replay ? ev.Date : world.CurrentDate;
         var rs = f.Outcome?.Stats.GetValueOrDefault(f.RedCorner) ?? new FightStatline();
         var bs = f.Outcome?.Stats.GetValueOrDefault(f.BlueCorner) ?? new FightStatline();
         string Time(int s) => $"{s / 60}:{s % 60:00}";
@@ -224,12 +256,12 @@ public sealed class WatchViewModel : ObservableObject
         var tale = new List<TaleRow>();
         if (r is not null && b is not null)
         {
-            int rAge = r.AgeOn(world.CurrentDate), bAge = b.AgeOn(world.CurrentDate);
+            int rAge = r.AgeOn(asOf), bAge = b.AgeOn(asOf);
             tale.Add(new TaleRow { Label = "Age", Red = rAge.ToString(), Blue = bAge.ToString(), Edge = 0 });
             tale.Add(new TaleRow { Label = "Height", Red = $"{r.HeightCm} cm", Blue = $"{b.HeightCm} cm", Edge = Math.Sign(b.HeightCm - r.HeightCm) });
             tale.Add(new TaleRow { Label = "Reach", Red = $"{r.ReachCm} cm", Blue = $"{b.ReachCm} cm", Edge = Math.Sign(b.ReachCm - r.ReachCm) });
             tale.Add(new TaleRow { Label = "Style", Red = FighterRow.Pretty(r.PrimaryStyle.ToString()), Blue = FighterRow.Pretty(b.PrimaryStyle.ToString()), Edge = 0 });
-            tale.Add(new TaleRow { Label = "Form", Red = r.Momentum.ToString("+0;-0;0"), Blue = b.Momentum.ToString("+0;-0;0"), Edge = Math.Sign(b.Momentum - r.Momentum) });
+            if (!replay) tale.Add(new TaleRow { Label = "Form", Red = r.Momentum.ToString("+0;-0;0"), Blue = b.Momentum.ToString("+0;-0;0"), Edge = Math.Sign(b.Momentum - r.Momentum) });
         }
 
         // The canonical judges' card, one TaleRow per completed round.
@@ -245,8 +277,8 @@ public sealed class WatchViewModel : ObservableObject
         {
             RedName = r?.FullName ?? "?",
             BlueName = b?.FullName ?? "?",
-            RedRecord = r?.Record.ToString() ?? "",
-            BlueRecord = b?.Record.ToString() ?? "",
+            RedRecord = r is null ? "" : (recordAsOf?.Invoke(r) ?? r.Record).ToString(),
+            BlueRecord = b is null ? "" : (recordAsOf?.Invoke(b) ?? b.Record).ToString(),
             RedBody = r is null ? null : Art.Portraits.Body(r, world),
             BlueBody = b is null ? null : Art.Portraits.Body(b, world),
             Billing = FighterRow.DivisionLabel(f, r?.Sex ?? Sex.Male)

@@ -2931,6 +2931,26 @@ public partial class App : Application
                 }
                 else Console.WriteLine("OK    watch+   no finished card to watch back in the last two weeks");
             });
+            // PR #109 review, blocking: a local club card (Promotion = default, the same id 0 a watcher's PlayerPromotion has)
+            // lit the fight-night bar and Sim Result / Watch Live ran it. ModernObserver(7), 18 weeks: 7 May 2026, with
+            // "Local Fight Night - Las Vegas" due. No bar, and neither command may run.
+            Smoke("watchlocal", vm =>
+            {
+                vm.StartWorld(WorldBuilder.Options.ModernObserver(7), NewGameWindow.WatchSummary);
+                for (int i = 0; i < 18; i++) vm.AdvanceWeekCommand.Execute(null);
+                var w = vm.LiveWorld!;
+                var locals = w.Events.Values.Where(x => x.Status == MmaManager.Core.Model.EventStatus.Scheduled && x.Promotion == default && x.Date <= w.CurrentDate).ToList();
+                Console.WriteLine($"OK    watchlocal {w.CurrentDate:d MMM yyyy}: local cards due today [{string.Join(", ", locals.Select(x => x.Name))}]; fight-night bar {vm.IsFightNight}");
+                if (vm.IsFightNight) throw new InvalidOperationException("the fight-night bar is lit for a watcher");
+                if (vm.SimTonightCommand.CanExecute(null) || vm.WatchTonightCommand.CanExecute(null))
+                    throw new InvalidOperationException("Sim Result / Watch Live can run for a watcher");
+                string before = $"{w.Events.Values.Count(x => x.Status == MmaManager.Core.Model.EventStatus.Completed)} {w.Fighters.Values.Sum(f => (long)f.Record.Wins)}";
+                vm.SimTonightCommand.Execute(null);   // pressed anyway (a CommandManager command does not check CanExecute on Execute)
+                vm.WatchTonightCommand.Execute(null);
+                string after = $"{w.Events.Values.Count(x => x.Status == MmaManager.Core.Model.EventStatus.Completed)} {w.Fighters.Values.Sum(f => (long)f.Record.Wins)}";
+                if (before != after) throw new InvalidOperationException($"a watcher's fight-night command ran a card: {before} -> {after}");
+                Console.WriteLine("OK    watchlocal no fight-night bar; Sim Result and Watch Live cannot run and change nothing when pressed");
+            });
             // What a watcher of today's sport must (and must not) have: Ringside home, no house apps, no chapters.
             static void WatchCheck(MainViewModel vm, string label)
             {
