@@ -129,7 +129,7 @@
                         <TextBlock Text="A seat at ringside" FontSize="17" FontWeight="Bold" Foreground="{StaticResource Gold}" />
                         <TextBlock Foreground="{StaticResource TextSecondary}" FontSize="12.5" TextWrapping="Wrap" LineHeight="19" Margin="0,6,0,0"
                                    Text="You own no promotion. Every house in the world is run by someone else, and you watch it happen: who holds the belts, what is on this week, the big results, the grudges, which houses climb and which go under. Advance a week, a month or three months at a time; the clock stops early when a house opens, folds or is bought, and tells you why." />
-                        <TextBlock Text="You see what the public sees: records, results and reputations. Nobody scouts for you, and there is no inbox or money to manage. A watcher cannot found a house later in today's world; start a new career for that."
+                        <TextBlock Text="You see what the public sees: records, results and reputations. Nobody scouts for you, and there is no inbox or money to manage. Whenever you like, Ringside lets you found a promotion of your own: pick a name, a home and a size, and the desk is yours."
                                    Foreground="{StaticResource TextMuted}" FontSize="11.5" TextWrapping="Wrap" Margin="0,8,0,0" />
                     </StackPanel>
                     <!-- the people whose houses you'd be watching -->

@@ -88,7 +88,7 @@ public sealed record RingsideStop(string Kicker, string Headline, string Detail,
 /// nothing and writes nothing; it holds ids.
 /// In TODAY's world (<c>WorldBuilder.Options.ModernObserver</c>) the same screen reads the mature sport instead:
 /// the big story in the news, the champions at the summit, the bigger houses and their direction, the names, the
-/// feuds, the notable nights. There is no founding there (the sim founds today's houses at the start screen only).
+/// feuds, the notable nights, and the same standing call to found his own house (<see cref="ModernFounding"/>).
 /// </summary>
 public sealed class RingsideViewModel : ObservableObject
 {
@@ -288,8 +288,15 @@ public sealed class RingsideViewModel : ObservableObject
             ChapterTally = "";
         }
 
-        // No founding call in today's world: the sim founds today's houses at the start screen only.
-        CanFound = false; FoundLine = FoundDetail = FoundRefusal = "";
+        // The call to found his own house, in the sim's own numbers (the three sizes, the year's ask).
+        var choices = ModernFounding.Choices(w, today);
+        CanFound = choices.CanFound;
+        FoundRefusal = choices.Refusal ?? "";
+        FoundLine = $"{choices.Scales[0].Bank} to {choices.Scales[^1].Bank}  ·  any city  ·  a tryout of local kids";
+        FoundDetail = "Every big house is taken. Yours opens at the bottom: a bank, a hometown backer, empty belts, and today's free-agent market to sign from. "
+                      + (PlayerFounding.LateInYear(today)
+                          ? $"Open it now and the owner's targets start on 1 January {today.Year + 1}."
+                          : $"Open it now and the owner wants {Core.Sim.Org.Objectives.ShowsForRestOfYear(today)} show{(Core.Sim.Org.Objectives.ShowsForRestOfYear(today) == 1 ? "" : "s")} before the year is out.");
 
         BuildSummit(w, live);
         BuildTodayHouses(w, live);

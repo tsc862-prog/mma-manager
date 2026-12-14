@@ -9,7 +9,7 @@ namespace MmaManager.Wpf;
 /// `MmaManager.Wpf --closecheck`: a closed window must be let go. In a shown (off-screen) shell, every
 /// desktop app is opened, laid out, closed and opened and closed again, in three worlds that between them
 /// install every app (today's quick start; Origins from ringside: Ringside and The Story So Far; today's
-/// sport from ringside; an Origins house just founded: the Open Tryout). Only weak references to the closed screens are kept;
+/// sport from ringside; a house founded from today's ringside; an Origins house just founded: the Open Tryout). Only weak references to the closed screens are kept;
 /// after a full collection each one must be gone, while the shell itself is still running. The modal
 /// windows (the Table, fight night, new game, load, found a promotion, a message) get the same test.
 /// A closed screen that stays alive keeps its bindings on the shared view model live for the rest of
@@ -55,6 +55,16 @@ internal static class CloseCheckHarness
             Console.WriteLine($"{(alive.Count == before ? "OK  " : "FAIL")}  {label,-9} {refs.Count} screens closed ({ids.Count} apps x2), "
                 + $"{refs.Count(r => r.View.IsAlive)} screens and {refs.Count(r => r.Chrome.IsAlive)} window chromes still alive after a full GC");
 
+            if (label == "watch")
+            {
+                // Today's founding form filled in (a city picked: the market and its faces drawn), shown and closed.
+                checkedCount++;
+                var filled = ShowAndClose(win, () => new FoundPromotionWindow(FoundTodayHarness.Form(vm.LiveWorld!, "filled", Array.Empty<string>()), interactive: false));
+                Collect();
+                if (filled.IsAlive) alive.Add("modal FoundPromotionWindow (today, filled) still alive after it closed");
+                Console.WriteLine($"{(filled.IsAlive ? "FAIL" : "OK  ")}  modal     FoundPromotionWindow (today, filled) {(filled.IsAlive ? "still alive" : "released")} after it closed");
+            }
+
             if (label == "today")
             {
                 // The card walls listen to their collections weakly now: an open wall must still follow
@@ -97,6 +107,14 @@ internal static class CloseCheckHarness
         {
             vm.StartWorld(Core.Sim.Booking.WorldBuilder.Options.ModernObserver(42), NewGameWindow.WatchSummary);
             vm.AdvanceWeekCommand.Execute(null);
+        });
+        // A watcher of today's sport who founded his own house: the owner's full desk, reached in place.
+        yield return ("foundtoday", vm =>
+        {
+            vm.StartWorld(Core.Sim.Booking.WorldBuilder.Options.ModernObserver(42), NewGameWindow.WatchSummary);
+            vm.AdvanceWeekCommand.Execute(null);
+            FoundTodayHarness.Found(vm, FoundTodayHarness.Form(vm.LiveWorld!, "filled", Array.Empty<string>()));
+            vm.Moments.Dismiss();
         });
         yield return ("founded", vm =>
         {
@@ -194,6 +212,7 @@ internal static class CloseCheckHarness
         yield return ("NewGameWindow", ShowAndClose(owner, () => new NewGameWindow()));
         yield return ("LoadGameWindow", ShowAndClose(owner, () => new LoadGameWindow()));
         yield return ("FoundPromotionWindow", ShowAndClose(owner, () => new FoundPromotionWindow(new FoundingViewModel(vm.LiveWorld!), interactive: false)));
+        yield return ("FoundPromotionWindow (today)", ShowAndClose(owner, () => new FoundPromotionWindow(new ModernFoundingViewModel(vm.LiveWorld!), interactive: false)));
         yield return ("MessageWindow", ShowAndClose(owner, () => new MessageWindow("CHECK", "A closed message must be let go.")));
     }
 

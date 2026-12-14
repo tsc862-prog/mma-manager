@@ -34,15 +34,21 @@ public sealed class FoundingCityRow
 public sealed class FoundingLine : ObservableObject
 {
     private readonly Action _changed;
+    private readonly Func<FoundingLine, (string Note, string Tip)>? _words;
 
-    public FoundingLine(WeightClass wc, bool locked, Action changed)
+    /// <param name="words">Today's form says its own note and tip on each line (the market in it); null: the Origins words.</param>
+    public FoundingLine(WeightClass wc, bool locked, Action changed, Func<FoundingLine, (string Note, string Tip)>? words = null)
     {
         Class = wc;
         Name = OriginsReforms.Name(wc);
         Locked = locked;
         _changed = changed;
+        _words = words;
         _on = locked;
     }
+
+    /// <summary>Say the note and tip again (today's form: the market under the line changed).</summary>
+    internal void Redescribe() => Describe();
 
     public WeightClass Class { get; }
     public string Name { get; }
@@ -70,6 +76,12 @@ public sealed class FoundingLine : ObservableObject
 
     private void Describe()
     {
+        if (_words is not null)
+        {
+            (Note, Tip) = _words(this);
+            OnPropertyChanged(string.Empty);
+            return;
+        }
         Note = Locked ? "first split · always opens"
             : _suggested ? "your purse can staff it here"
             : _on && _anySuggestion ? "beyond what your purse staffs here"
@@ -97,14 +109,16 @@ public sealed record FoundingPick(string Label, int? Minutes = null, GloveType? 
 /// <see cref="PlayerFounding"/>; the only write is <see cref="PlayerFounding.Found"/>, and a refusal comes back in
 /// the sim's own words, shown inline. Founding asks first (<see cref="Confirm"/>): there is no way back to ringside.
 /// </summary>
-public sealed class FoundingViewModel : ObservableObject
+public sealed class FoundingViewModel : FoundingForm
 {
-    private readonly World _w;
     private readonly FoundingChoices _choices;
 
-    public FoundingViewModel(World w)
+    public override string Lede => "A name, a home and the house rules. The money and the standing are a newcomer's; the fighters are yours to find.";
+    protected override string Suggest(string name) => PlayerFounding.SuggestAbbreviation(_w, name);
+    protected override void Changed() => Revalidate();
+
+    public FoundingViewModel(World w) : base(w)
     {
-        _w = w;
         var today = w.CurrentDate;
         _choices = PlayerFounding.Choices(w, today);
         // Only countries with a scene: elsewhere every city is refused for the same reason (said once, below the list).
@@ -128,36 +142,6 @@ public sealed class FoundingViewModel : ObservableObject
 
         FoundCommand = new RelayCommand(Found, () => BlockReason.Length == 0);
         SelectedCity = Cities.FirstOrDefault(c => c.Open) ?? Cities.FirstOrDefault();
-    }
-
-    // --- the name
-    private string _name = "";
-    public string Name
-    {
-        get => _name;
-        set
-        {
-            if (!Set(ref _name, value ?? "")) return;
-            if (!_abbreviationEdited) { _abbreviation = PlayerFounding.SuggestAbbreviation(_w, _name); OnPropertyChanged(nameof(Abbreviation)); }
-            Error = "";
-            Revalidate();
-        }
-    }
-
-    private bool _abbreviationEdited;
-    private string _abbreviation = "";
-    public string Abbreviation
-    {
-        get => _abbreviation;
-        set
-        {
-            string v = (value ?? "").ToUpperInvariant();
-            if (!Set(ref _abbreviation, v)) return;
-            // Typing his own letters stops the suggestion following the name; clearing the box hands it back.
-            _abbreviationEdited = v.Length > 0 && v != PlayerFounding.SuggestAbbreviation(_w, _name);
-            Error = "";
-            Revalidate();
-        }
     }
 
     // --- the city
@@ -273,11 +257,12 @@ public sealed class FoundingViewModel : ObservableObject
                 .Select(wc => new FoundingLine(wc, first.Contains(wc), LineToggled)).ToList();
             if (lines.Count == 0) continue;
             _lines.AddRange(lines);
-            LineGroups.Add(new FoundingLineGroup(OriginsChapters.ByKey(chapter).Title, lines));
+            // (Observable, not the list: an ItemsControl over a plain List keeps the closed window alive.)
+            LineGroups.Add(new FoundingLineGroup(OriginsChapters.ByKey(chapter).Title, new ObservableCollection<FoundingLine>(lines)));
         }
         var rest = _choices.WeightLines.Where(wc => !placed.Contains(wc)).OrderBy(wc => wc)
             .Select(wc => new FoundingLine(wc, first.Contains(wc), LineToggled)).ToList();
-        if (rest.Count > 0) { _lines.AddRange(rest); LineGroups.Add(new FoundingLineGroup("Other lines", rest)); }
+        if (rest.Count > 0) { _lines.AddRange(rest); LineGroups.Add(new FoundingLineGroup("Other lines", new ObservableCollection<FoundingLine>(rest))); }
     }
 
     private void LineToggled()
@@ -339,7 +324,7 @@ public sealed class FoundingViewModel : ObservableObject
     /// house can be founded today, no city has room, the picked city is closed (the sim's own reason), or the name
     /// or abbreviation is missing. The sim's full checks (a name or abbreviation already taken) still run on Found.
     /// </summary>
-    public string BlockReason
+    public override string BlockReason
     {
         get
         {
@@ -352,8 +337,6 @@ public sealed class FoundingViewModel : ObservableObject
             return "";
         }
     }
-    public bool IsBlocked => BlockReason.Length > 0;
-
     private void Revalidate()
     {
         OnPropertyChanged(nameof(BlockReason));
@@ -362,18 +345,7 @@ public sealed class FoundingViewModel : ObservableObject
     }
     public bool CanFound => _choices.CanFound;
 
-    private string _error = "";
-    /// <summary>The sim's refusal of the last try, word for word.</summary>
-    public string Error { get => _error; set => Set(ref _error, value ?? ""); }
-
-    /// <summary>Asks before the doors open (wired to a dialog by the window; null in harness renders = yes).</summary>
-    public Func<string, string, bool>? Confirm { get; set; }
-
-    /// <summary>The house, once founded (the window closes on it).</summary>
-    public Promotion? Founded { get; private set; }
-    public Action? Done { get; set; }
-
-    public ICommand FoundCommand { get; }
+    public override ICommand FoundCommand { get; }
 
     private void Found()
     {
@@ -385,7 +357,7 @@ public sealed class FoundingViewModel : ObservableObject
         string body = $"{Name.Trim()} ({Abbreviation.Trim().ToUpperInvariant()}) opens in {_city.City.Name}, {_city.City.Country}, today, "
                     + $"with {Bank} in the bank, prestige {Prestige} and nobody signed. "
                     + (divisions is null ? "One open division." : $"{Divisions.TrimEnd('.')}.");
-        if (Confirm is { } ask && !ask(body, "This ends watching from ringside: from today you run a promotion, and there is no going back to the seats."))
+        if (Confirm is { } ask && !ask(body, NoWayBack))
             return;
         var promo = PlayerFounding.Found(_w, _w.CurrentDate, spec, out var refused);
         if (promo is null) { Error = refused ?? "The promotion could not be founded."; return; }

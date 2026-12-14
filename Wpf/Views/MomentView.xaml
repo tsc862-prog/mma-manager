@@ -149,6 +149,126 @@
                 <DataTrigger Binding="{Binding EventId}" Value="{x:Null}"><Setter TargetName="card" Property="Visibility" Value="Collapsed" /></DataTrigger>
             </DataTemplate.Triggers>
         </DataTemplate>
+
+        <!-- DOORS OPEN (FoundingMoment): a house he just founded in today's world. The logo standing in the
+             org's light where a fighter would stand; his house, its money and backer, the founding class by face
+             (his scouts' reads), and the three things to do next (the accountant's letter is the third). -->
+        <DataTemplate DataType="{x:Type vm:FoundingMoment}">
+            <Border Style="{StaticResource MomentCard}">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="0.30*" MinWidth="240" />
+                        <ColumnDefinition Width="0.70*" />
+                    </Grid.ColumnDefinitions>
+                    <Rectangle Fill="{DynamicResource OrgAccent}" Opacity="0.55" IsHitTestVisible="False">
+                        <Rectangle.OpacityMask>
+                            <RadialGradientBrush Center="0.5,0.42" GradientOrigin="0.5,0.42" RadiusX="0.62" RadiusY="0.55">
+                                <GradientStop Color="#A0000000" Offset="0" />
+                                <GradientStop Color="#30000000" Offset="0.55" />
+                                <GradientStop Color="#00000000" Offset="1" />
+                            </RadialGradientBrush>
+                        </Rectangle.OpacityMask>
+                    </Rectangle>
+                    <Image Source="{Binding OrgLogo}" Stretch="Uniform" MaxWidth="260" Margin="28" VerticalAlignment="Center" HorizontalAlignment="Center"
+                           RenderOptions.BitmapScalingMode="HighQuality" />
+
+                    <ScrollViewer Grid.Column="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
+                        <StackPanel Margin="12,26,36,26">
+                            <TextBlock Text="{Binding Kicker}" Style="{StaticResource Text.MomentKicker}" />
+                            <TextBlock Text="{Binding Headline}" Style="{StaticResource Text.Moment}" />
+                            <TextBlock Text="{Binding Name}" Style="{StaticResource Text.MomentName}" />
+                            <TextBlock Style="{StaticResource Text.Heading}" TextWrapping="Wrap" Margin="0,6,0,0">
+                                <Run Text="{Binding Subline, Mode=OneWay}" Foreground="{DynamicResource OrgAccent}" />
+                                <Run Text="  ·  " Foreground="{StaticResource TextSecondary}" />
+                                <Run Text="{Binding Org, Mode=OneWay}" Foreground="{StaticResource TextSoft}" FontWeight="Normal" />
+                            </TextBlock>
+
+                            <ItemsControl ItemsSource="{Binding Facts}" Style="{StaticResource MomentGap}" Focusable="False">
+                                <ItemsControl.ItemsPanel>
+                                    <ItemsPanelTemplate><UniformGrid Rows="1" /></ItemsPanelTemplate>
+                                </ItemsControl.ItemsPanel>
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Border Style="{StaticResource Panel}" Padding="12,9,12,10" Margin="0,0,8,0" Background="{StaticResource CardFill}">
+                                            <StackPanel>
+                                                <TextBlock Text="{Binding Label}" Style="{StaticResource Text.Kicker}" />
+                                                <TextBlock Text="{Binding Value}" Style="{StaticResource Text.Heading}" Margin="0,4,0,0" TextWrapping="Wrap" />
+                                                <TextBlock x:Name="detail" Text="{Binding Detail}" Style="{StaticResource Text.Caption}" Margin="0,2,0,0" TextWrapping="Wrap" />
+                                            </StackPanel>
+                                        </Border>
+                                        <DataTemplate.Triggers>
+                                            <DataTrigger Binding="{Binding HasDetail}" Value="False">
+                                                <Setter TargetName="detail" Property="Visibility" Value="Collapsed" />
+                                            </DataTrigger>
+                                        </DataTemplate.Triggers>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+
+                            <!-- The founding class, by face (opens the profile) -->
+                            <StackPanel Style="{StaticResource MomentGap}">
+                                <TextBlock Text="{Binding ClassLabel}" Style="{StaticResource Text.Kicker}" Margin="0,0,0,8" />
+                                <ItemsControl ItemsSource="{Binding Class}" Focusable="False">
+                                    <ItemsControl.ItemsPanel>
+                                        <ItemsPanelTemplate><UniformGrid Columns="3" /></ItemsPanelTemplate>
+                                    </ItemsControl.ItemsPanel>
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Button Style="{StaticResource CardButton}" Margin="0,0,8,8" ToolTip="Open the profile"
+                                                    Command="{Binding DataContext.OpenFighterCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                    CommandParameter="{Binding Id}">
+                                                <DockPanel>
+                                                    <Border DockPanel.Dock="Left" Width="54" Height="64" CornerRadius="8,0,0,8" ClipToBounds="True" Background="{StaticResource SurfaceSunken}">
+                                                        <Image Source="{Binding Face.Image}" Stretch="UniformToFill" VerticalAlignment="Top" RenderOptions.BitmapScalingMode="HighQuality" />
+                                                    </Border>
+                                                    <controls:RatingBadge DockPanel.Dock="Right" Value="{Binding Scout}" VerticalAlignment="Center" Margin="4,0,8,0" />
+                                                    <StackPanel Margin="10,6,4,6" VerticalAlignment="Center">
+                                                        <TextBlock Text="{Binding Name}" Style="{StaticResource Text.Heading}" FontSize="13" TextTrimming="CharacterEllipsis" />
+                                                        <TextBlock Text="{Binding Facts}" Style="{StaticResource Text.Caption}" FontSize="11" TextTrimming="CharacterEllipsis" />
+                                                    </StackPanel>
+                                                </DockPanel>
+                                            </Button>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                                <TextBlock x:Name="more" Text="{Binding ClassMore}" Style="{StaticResource Text.Caption}" />
+                            </StackPanel>
+
+                            <!-- What to do next -->
+                            <TextBlock Text="WHAT TO DO NEXT" Style="{StaticResource Text.MomentKicker}" Margin="0,22,0,8" />
+                            <ItemsControl ItemsSource="{Binding Steps}" Focusable="False">
+                                <ItemsControl.ItemsPanel>
+                                    <ItemsPanelTemplate><UniformGrid Rows="1" /></ItemsPanelTemplate>
+                                </ItemsControl.ItemsPanel>
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Button Style="{StaticResource CardButton}" Command="{Binding Command}" Margin="0,0,8,0" ToolTip="{Binding Detail}">
+                                            <DockPanel Margin="12,10">
+                                                <TextBlock DockPanel.Dock="Left" Text="{Binding Number}" Style="{StaticResource Text.Display}" FontSize="26"
+                                                           Foreground="{DynamicResource OrgAccent}" Margin="0,-4,10,0" VerticalAlignment="Top" />
+                                                <StackPanel>
+                                                    <TextBlock Text="{Binding Title}" Style="{StaticResource Text.Heading}" FontSize="14" />
+                                                    <TextBlock Text="{Binding Detail}" Style="{StaticResource Text.Caption}" FontSize="11.5" TextWrapping="Wrap" Margin="0,2,0,0" />
+                                                </StackPanel>
+                                            </DockPanel>
+                                        </Button>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+
+                            <WrapPanel Style="{StaticResource MomentGap}">
+                                <Button Content="To the desk" Style="{StaticResource Button.Primary}" Margin="0,0,14,6" MinWidth="130"
+                                        Command="{Binding DataContext.DismissCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
+                                <TextBlock Text="Esc, Enter or Space to carry on" Style="{StaticResource Text.Caption}" VerticalAlignment="Center" Margin="0,0,0,6" />
+                            </WrapPanel>
+                        </StackPanel>
+                    </ScrollViewer>
+                </Grid>
+            </Border>
+            <DataTemplate.Triggers>
+                <DataTrigger Binding="{Binding HasClassMore}" Value="False"><Setter TargetName="more" Property="Visibility" Value="Collapsed" /></DataTrigger>
+            </DataTemplate.Triggers>
+        </DataTemplate>
     </UserControl.Resources>
 
     <Grid>

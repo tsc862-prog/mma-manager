@@ -10,6 +10,31 @@ namespace MmaManager.Wpf;
 
 public partial class App : Application
 {
+    /// <summary>
+    /// `--workarea W H` (founding renders): the screen's work area to fit the founding window to, as a smaller screen
+    /// would give it (1080p at 150% scaling is 1280 x 688 above the taskbar). Null: the real one.
+    /// </summary>
+    private static Rect? FoundingWorkArea(string[] args)
+    {
+        int at = Array.IndexOf(args, "--workarea");
+        return at < 0 ? null : new Rect(0, 0, double.Parse(args[at + 1], System.Globalization.CultureInfo.InvariantCulture), double.Parse(args[at + 2], System.Globalization.CultureInfo.InvariantCulture));
+    }
+
+    /// <summary>
+    /// The founding window's client size, the part the render draws: with --workarea, the fitted window less its title
+    /// bar and frame (so a render proves what shows on that screen); otherwise the form's size, as before.
+    /// </summary>
+    private static (int W, int H) FoundingClient(FoundPromotionWindow dlg)
+    {
+        if (FoundPromotionWindow.WorkAreaOverride is null) return ((int)dlg.Width, (int)dlg.Height);
+        double frameX = 2 * SystemParameters.ResizeFrameVerticalBorderWidth + 2 * SystemParameters.FixedFrameVerticalBorderWidth;
+        double frameY = SystemParameters.WindowCaptionHeight + 2 * SystemParameters.ResizeFrameHorizontalBorderHeight + 2 * SystemParameters.FixedFrameHorizontalBorderHeight;
+        int w = (int)(dlg.Width - frameX), h = (int)(dlg.Height - frameY);
+        Console.WriteLine($"FOUNDING window fitted to work area {FoundPromotionWindow.WorkAreaOverride.Value.Width}x{FoundPromotionWindow.WorkAreaOverride.Value.Height}: "
+                          + $"{dlg.Width}x{dlg.Height} (min {dlg.MinWidth}x{dlg.MinHeight}), client {w}x{h}");
+        return (w, h);
+    }
+
     protected override void OnStartup(StartupEventArgs e)
     {
         // Every command-line hook below runs headless and needs a game to exist,
@@ -1845,6 +1870,39 @@ public partial class App : Application
                     for (int i = 0; i < wweeks; i++) vm.AdvanceWeekCommand.Execute(null);
                     var r = vm.Ringside;
                     Console.WriteLine($"WATCH {vm.LiveWorld!.CurrentDate:d MMM yyyy}: stop '{r.Stop?.Kicker}' / '{r.Stop?.Headline}' / '{r.Stop?.Detail}'; status '{vm.StatusText}'");
+                    // --foundtoday <empty|filled|refused|moment|home>: found a house of his own from ringside (today's form).
+                    //   empty / filled / refused render the founding window itself (filled: --name, --city, --scale N,
+                    //   --lane N, --nowomens; refused: the name of a live house); moment renders the desk with the
+                    //   doors-open moment up; home the owner's desk once it is dismissed (with app = home, his Dashboard).
+                    if (e.Args.Contains("--foundtoday"))
+                    {
+                        string fstate = e.Args[Array.IndexOf(e.Args, "--foundtoday") + 1];
+                        var lw = vm.LiveWorld!;
+                        var form = FoundTodayHarness.Form(lw, fstate, e.Args);
+                        if (fstate is "empty" or "filled" or "refused")
+                        {
+                            FoundPromotionWindow.WorkAreaOverride = FoundingWorkArea(e.Args);
+                            var dlg = new FoundPromotionWindow(form, interactive: false);
+                            var fr = (FrameworkElement)dlg.Content;
+                            var (FW, FH) = FoundingClient(dlg);
+                            for (int pass = 0; pass < 3; pass++)
+                            {
+                                fr.Measure(new Size(FW, FH)); fr.Arrange(new Rect(new Size(FW, FH))); fr.UpdateLayout();
+                                var t = System.Diagnostics.Stopwatch.StartNew();
+                                do System.Windows.Threading.Dispatcher.CurrentDispatcher.Invoke(System.Windows.Threading.DispatcherPriority.SystemIdle, new Action(() => { }));
+                                while (Portraits.PendingThumbs > 0 && t.ElapsedMilliseconds < 15000);
+                            }
+                            var frtb = new RenderTargetBitmap(FW, FH, 96, 96, PixelFormats.Pbgra32);
+                            frtb.Render(fr);
+                            var fenc = new PngBitmapEncoder(); fenc.Frames.Add(BitmapFrame.Create(frtb));
+                            using (var fs = File.Create(e.Args[^1])) fenc.Save(fs);
+                            Console.WriteLine($"RENDERAPP founding form ({fstate}) -> {Path.GetFullPath(e.Args[^1])}");
+                            Environment.Exit(0);
+                            return;
+                        }
+                        FoundTodayHarness.Found(vm, form);
+                        if (fstate == "home") vm.Moments.Dismiss();
+                    }
                     if (e.Args.Contains("--watchback"))
                     {
                         var night = r.LastNights.FirstOrDefault(n => n.CanWatch) ?? throw new InvalidOperationException("no finished night to watch back");
@@ -2615,8 +2673,10 @@ public partial class App : Application
 
                 if (state == "found")
                 {
+                    FoundPromotionWindow.WorkAreaOverride = FoundingWorkArea(e.Args);
                     var dlg = new FoundPromotionWindow(Founding(), interactive: false);
-                    Snap((FrameworkElement)dlg.Content, (int)dlg.Width, (int)dlg.Height, p);
+                    var (cw, ch) = FoundingClient(dlg);
+                    Snap((FrameworkElement)dlg.Content, cw, ch, p);
                 }
                 else
                 {
@@ -2904,7 +2964,8 @@ public partial class App : Application
                 vm.AdvanceQuarterCommand.Execute(null);
                 Console.WriteLine($"OK    watch+   three months: {vm.LiveWorld.CurrentDate:d MMM yyyy} | {vm.Ringside.Stop?.Kicker} | {vm.Ringside.Stop?.Headline} | {vm.Ringside.Stop?.Detail}");
                 if (vm.AdvanceChapterCommand.CanExecute(null)) throw new InvalidOperationException("Next Chapter offered in today's world");
-                if (vm.FoundPromotionCommand.CanExecute(null)) throw new InvalidOperationException("founding offered in today's world");
+                // A watcher of today's sport can found his own house from Ringside (PR #112's ModernFounding).
+                if (!vm.FoundPromotionCommand.CanExecute(null) || !vm.Ringside.CanFound) throw new InvalidOperationException("founding not offered to a watcher of today's sport");
                 string tmp = Path.Combine(Path.GetTempPath(), $"watch-smoke-{Environment.ProcessId}.mmasave");
                 MmaManager.Persistence.SaveGame.Save(vm.LiveWorld, tmp);
                 vm.LoadFromPath(tmp);
@@ -3013,6 +3074,11 @@ public partial class App : Application
                 if (a != b) throw new InvalidOperationException($"skips and single weeks differ after {weeks} weeks: skips {a} / weeks {b}");
                 Console.WriteLine($"OK    skips    {weeks} weeks by skips == {weeks} single weeks: {a}");
             });
+            // A watcher of today's sport founds his own house from Ringside (three weeks in, and again in the last weeks of
+            // the year): a taken name refused with nothing changed, then the real one; the desk an owner's in place, a week
+            // and a month on, a save and load back as the owner. Every app on the desk is then opened as above.
+            Smoke("foundtoday", vm => FoundTodayHarness.Check(vm, "foundtoday", weeks: 3));
+            Smoke("foundlate", vm => FoundTodayHarness.Check(vm, "foundlate", weeks: 0, lateInYear: true));
             Smoke("founded+", vm =>
             {
                 vm.StartWorld(WorldBuilder.Options.OriginsObserver(1993), "Ringside.");
