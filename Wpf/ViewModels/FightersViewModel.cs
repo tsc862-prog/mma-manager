@@ -153,6 +153,9 @@ public sealed class FightersViewModel : ObservableObject
         _fightIndex = fightIndex;
         _dirty = true;
         if (newWorld) BuildOptions(world);
+        // The same world with a different set of houses (one opened or folded, or the watcher founded his own and the
+        // "My promotion" filter now applies): the promotion filter is rebuilt, keeping the pick if it still exists.
+        else if (PromotionKey(world) != _promotionKey) BuildPromotionOptions(world, _promotion?.Key);
         // Nobody has looked at this app yet: the scouting index waits until someone does.
         if (_watched) Rebuild();
     }
@@ -178,16 +181,7 @@ public sealed class FightersViewModel : ObservableObject
         _division = DivisionOptions[0];
         OnPropertyChanged(nameof(Division));
 
-        PromotionOptions.Clear();
-        PromotionOptions.Add(new FilterOption { Label = "Any promotion", Key = AnyPromotion });
-        PromotionOptions.Add(new FilterOption { Label = "Free agents only", Key = FreeAgents });
-        if (world.Get(world.PlayerPromotion) is { } mine)
-            PromotionOptions.Add(new FilterOption { Label = $"My promotion ({mine.Abbreviation})", Key = Mine });
-        foreach (var p in world.Promotions.Values.Where(p => !p.Defunct && p.Id != world.PlayerPromotion)
-                     .OrderByDescending(p => p.Prestige.Value).ThenBy(p => p.Id.Value))
-            PromotionOptions.Add(new FilterOption { Label = $"{p.Abbreviation} — {p.Name}", Key = p.Id.Value.ToString(CultureInfo.InvariantCulture) });
-        _promotion = PromotionOptions[0];
-        OnPropertyChanged(nameof(Promotion));
+        BuildPromotionOptions(world, keep: null);
 
         FromOptions.Clear();
         FromOptions.Add(new FilterOption { Label = "Anywhere", Key = Anywhere });
@@ -203,6 +197,27 @@ public sealed class FightersViewModel : ObservableObject
         }
         _from = FromOptions[0];
         OnPropertyChanged(nameof(From));
+    }
+
+    private string _promotionKey = "";
+
+    /// <summary>Whose house is "mine" and which houses are live: when this changes, the promotion filter is stale.</summary>
+    private static string PromotionKey(World world) =>
+        world.PlayerPromotion.Value + "|" + string.Join(",", world.Promotions.Values.Where(p => !p.Defunct).Select(p => p.Id.Value).OrderBy(v => v));
+
+    private void BuildPromotionOptions(World world, string? keep)
+    {
+        _promotionKey = PromotionKey(world);
+        PromotionOptions.Clear();
+        PromotionOptions.Add(new FilterOption { Label = "Any promotion", Key = AnyPromotion });
+        PromotionOptions.Add(new FilterOption { Label = "Free agents only", Key = FreeAgents });
+        if (world.Get(world.PlayerPromotion) is { } mine)
+            PromotionOptions.Add(new FilterOption { Label = $"My promotion ({mine.Abbreviation})", Key = Mine });
+        foreach (var p in world.Promotions.Values.Where(p => !p.Defunct && p.Id != world.PlayerPromotion)
+                     .OrderByDescending(p => p.Prestige.Value).ThenBy(p => p.Id.Value))
+            PromotionOptions.Add(new FilterOption { Label = $"{p.Abbreviation} — {p.Name}", Key = p.Id.Value.ToString(CultureInfo.InvariantCulture) });
+        _promotion = PromotionOptions.FirstOrDefault(o => o.Key == keep) ?? PromotionOptions[0];
+        OnPropertyChanged(nameof(Promotion));
     }
 
     /// <summary>Work out the scouted read and a search key for every active fighter in the world.</summary>

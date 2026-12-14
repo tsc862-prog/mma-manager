@@ -333,6 +333,13 @@ public sealed class MomentsViewModel : ObservableObject
         return Current is not null;
     }
 
+    /// <summary>Put a moment that is not a night's on the desk (the doors of a house he just founded).</summary>
+    public void Show(MomentViewModel moment)
+    {
+        _then = null;
+        Current = moment;
+    }
+
     public void Dismiss()
     {
         Current = null;

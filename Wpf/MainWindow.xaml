@@ -157,6 +157,12 @@
                                     </ItemsControl.ItemTemplate>
                                 </ItemsControl>
                                 <Border Height="1" Background="{StaticResource Border}" Margin="6,8" />
+                                <!-- Watching (either world): the step from the seats to a house of his own -->
+                                <Button Style="{StaticResource MenuEntry}" Command="{Binding FoundPromotionCommand}"
+                                        Visibility="{Binding IsObserving, Converter={StaticResource BoolToVis}}"
+                                        ToolTip="Name it, pick its home, and open the doors. You can back out before they open.">
+                                    <TextBlock Text="Found your promotion…" Foreground="{StaticResource Gold}" FontWeight="SemiBold" />
+                                </Button>
                                 <Button Style="{StaticResource MenuEntry}" Command="{Binding NewGameCommand}" Content="New Game" />
                                 <Button Style="{StaticResource MenuEntry}" Command="{Binding SaveCommand}" Content="Save" />
                                 <Button Style="{StaticResource MenuEntry}" Command="{Binding LoadCommand}" Content="Load" />

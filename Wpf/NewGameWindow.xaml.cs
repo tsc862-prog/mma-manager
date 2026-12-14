@@ -20,19 +20,16 @@ public partial class NewGameWindow : Window
         public override string ToString() => Name;
     }
 
-    // TalentPool is the hiring market generated INTO the org's own divisions —
-    // roughly 30 candidates per division, which is what makes the free-agent
-    // screen read like a real regional scene (the old 14/20/32 presets predated
-    // that tuning and left a startup picking from a nearly empty shelf).
-    public static ScalePreset[] Scales { get; } =
-    {
-        new("Shoestring", "Two divisions, $100,000, and an empty gym — hire every fighter yourself. The hardest road, the best story.",
-            100_000m, 8, 60, new[] { WeightClass.Lightweight, WeightClass.Welterweight }),
-        new("Regional startup", "A modest $250,000 bankroll and three empty divisions — build your roster from the free-agent market.",
-            250_000m, 15, 90, WorldBuilder.FoundingSpec.DefaultDivisions),
-        new("Funded challenger", "Serious backers, $1,000,000, five divisions to fill — arrive just below the established players.",
-            1_000_000m, 28, 140, new[] { WeightClass.Featherweight, WeightClass.Lightweight, WeightClass.Welterweight, WeightClass.Middleweight, WeightClass.LightHeavyweight }),
-    };
+    // The three sizes are the sim's (ModernFounding.Scales: name, blurb, bank, prestige, divisions), so the start
+    // screen and a founding from ringside can never drift apart. Only the start screen generates a talent pool:
+    // TalentPool is the hiring market generated INTO the org's own divisions, roughly 30 candidates per division,
+    // which is what makes the free-agent screen read like a real regional scene (mid-game the founding class and the
+    // market as it stands take its place).
+    private static readonly int[] TalentPools = { 60, 90, 140 };
+
+    public static ScalePreset[] Scales { get; } = MmaManager.Core.Sim.Living.ModernFounding.Scales
+        .Select((s, i) => new ScalePreset(s.Name, s.Blurb, s.Bank.Amount, s.Prestige, TalentPools[Math.Min(i, TalentPools.Length - 1)], s.Divisions.ToArray()))
+        .ToArray();
 
     public sealed record TakeoverRow(WorldBuilder.PromotionSpec Spec, int Index)
     {

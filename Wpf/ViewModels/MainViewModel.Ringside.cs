@@ -14,7 +14,8 @@ namespace MmaManager.Wpf.ViewModels;
 /// the sim's, unchanged (<see cref="WorldTick.AdvanceWeeksStoppingForPlayer"/>, a week at a time).
 /// Today's world can be watched too (<c>WorldBuilder.Options.ModernObserver</c>): the same clock (week, month, three
 /// months; no chapters), stopping early when a house opens, folds or is bought, and saying which belts changed hands.
-/// There is no founding there: <see cref="PlayerFounding"/> founds mid-game in Origins only.
+/// A watcher of today's sport can found his own house too, on any day, through <see cref="ModernFounding"/>: the
+/// founding window's today form, then the doors-open moment, and the desk turns from a watcher's to an owner's in place.
 /// </summary>
 public sealed partial class MainViewModel
 {
@@ -27,7 +28,7 @@ public sealed partial class MainViewModel
     /// <summary>Watching the young sport (Origins): the story's chapters, and a house of his own to found when he likes.</summary>
     public bool IsWatchingOrigins => _world is { HasPlayer: false, Mode: WorldMode.Origins };
 
-    /// <summary>Watching today's sport: no chapters, and no founding (the sim founds today's houses at the start screen only).</summary>
+    /// <summary>Watching today's sport: no chapters; a house of his own through <see cref="ModernFounding"/> when he likes.</summary>
     public bool IsWatchingToday => _world is { HasPlayer: false } w && w.Mode != WorldMode.Origins;
 
     /// <summary>What a three-month skip stops early for, in words (the taskbar's tooltip).</summary>
@@ -42,7 +43,7 @@ public sealed partial class MainViewModel
 
     /// <summary>What the player is told when something needs a house he doesn't have.</summary>
     internal string NoHouseLine => IsWatchingToday
-        ? "You are watching this career from ringside: there is no promotion of yours to sign or book for."
+        ? "You are watching from ringside: there is no promotion of yours to sign or book for. Found one from Ringside to sign or book fighters."
         : "You don't run a promotion yet: found one from Ringside to sign or book fighters.";
 
     /// <summary>Ringside: the observer's home.</summary>
@@ -68,7 +69,7 @@ public sealed partial class MainViewModel
     {
         AdvanceQuarterCommand = new RelayCommand(() => AdvanceWatching(13, toChapter: false), () => IsObserving && !IsSkipping);
         AdvanceChapterCommand = new RelayCommand(() => AdvanceWatching(ChapterSkipWeeks, toChapter: true), () => IsWatchingOrigins && !IsSkipping);
-        FoundPromotionCommand = new RelayCommand(FoundPromotion, () => IsWatchingOrigins && !IsSkipping);
+        FoundPromotionCommand = new RelayCommand(FoundPromotion, () => IsObserving && !IsSkipping);
         StopSkipCommand = new RelayCommand(() => _stopSkip = true, () => IsSkipping);
         Ringside.FoundCommand = FoundPromotionCommand;
         // The young sport's history lives in the Story So Far; today's lives in the news.
@@ -273,8 +274,10 @@ public sealed partial class MainViewModel
         if (moments.Count == 0) return false;
         headline = lines[0];
         var rest = lines.Skip(1);
-        // Only the young sport lets a watcher found a house of his own (PlayerFounding refuses today's world).
-        if (w.Mode == WorldMode.Origins) rest = rest.Append("If you mean to be part of what comes next, Found your promotion is on the right.");
+        // A watcher can found a house of his own in either world: the call is on Ringside.
+        rest = rest.Append(w.Mode == WorldMode.Origins
+            ? "If you mean to be part of what comes next, Found your promotion is on the right."
+            : "If you would rather run one than watch, Found your promotion is on Ringside.");
         detail = string.Join(" ", rest);
         return true;
     }
@@ -340,7 +343,7 @@ public sealed partial class MainViewModel
         }
         if (next is not null)
             DeskNotes.Add($"{next.Name}: {Math.Max(0, next.Date.DayNumber - _world.CurrentDate.DayNumber)} days out");
-        DeskNotes.Add(IsWatchingToday ? "open any face for his story" : "found your promotion when you're ready");
+        DeskNotes.Add("found your promotion when you're ready");
     }
 
     /// <summary>
@@ -367,12 +370,46 @@ public sealed partial class MainViewModel
 
     private void FoundPromotion()
     {
-        if (_world is null || !IsWatchingOrigins || HeadlessAutoBoot) return;
+        if (_world is null || !IsObserving || IsSkipping || HeadlessAutoBoot) return;
+        if (IsWatchingToday)
+        {
+            var today = new ModernFoundingViewModel(_world);
+            var tw = new FoundPromotionWindow(today);
+            if (System.Windows.Application.Current?.MainWindow is { IsLoaded: true } o) tw.Owner = o;
+            if (tw.ShowDialog() != true || today.Result is null) return;
+            AfterFoundingToday(today.Result);
+            return;
+        }
         var vm = new FoundingViewModel(_world);
         var win = new FoundPromotionWindow(vm);
         if (System.Windows.Application.Current?.MainWindow is { IsLoaded: true } owner) win.Owner = owner;
         if (win.ShowDialog() != true || vm.Founded is null) return;
         AfterFounding(vm.Founded);
+    }
+
+    /// <summary>
+    /// A watcher of today's sport has just founded his house (<see cref="ModernFounding.Found"/>): the desk turns
+    /// from a watcher's to an owner's in place. Ringside and its clock go, the house's apps come back on the desk and
+    /// the taskbar (RefreshAll re-raises every IsObserving-derived binding, swaps the launcher and re-reads every
+    /// screen through his house: the scout reads become his scouts'), the commands re-check, the Dashboard opens, the
+    /// welcome letter is in the inbox, the autosave carries on, and the doors-open moment shows his house and what
+    /// to do next.
+    /// </summary>
+    internal void AfterFoundingToday(ModernFoundingResult r)
+    {
+        Ringside.Stop = null;
+        Moments.Reset();
+        Briefing.Reset();
+        Tryout.Welcome = "";
+        RefreshAll();
+        Autosave();
+        System.Windows.Input.CommandManager.InvalidateRequerySuggested();
+        Desktop.Open("home");
+        var w = _world;
+        Moments.Show(FoundingMoment.For(w, r, tab => new RelayCommand(() => { Moments.Dismiss(); NavigateTo(tab); })));
+        bool late = PlayerFounding.LateInYear(w.CurrentDate);
+        StatusText = $"{r.Promotion.Name} is open. Sign your founding class, then book your first card."
+                     + (late ? " The owner's targets start on 1 January." : "");
     }
 
     /// <summary>
@@ -386,6 +423,7 @@ public sealed partial class MainViewModel
         Briefing.Reset();
         RefreshAll();
         Autosave();
+        System.Windows.Input.CommandManager.InvalidateRequerySuggested();
         var w = _world;
         bool late = PlayerFounding.LateInYear(w.CurrentDate);
         string where = promo.HomeCity is { } hc && w.Get(hc) is { } c ? c.Name : "its new home";
