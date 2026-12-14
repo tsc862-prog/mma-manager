@@ -561,6 +561,7 @@ public static class ForwardCalendar
                     : matchmaker.Headliners(world, promo.Id, ev.Date, around))
                 : matchmaker.BuildUndercard(world, promo.Id, need, ev.Date, around);
             if (under.Count == 0) continue;
+            bool noCoMain = ev.Card.Count <= 1;   // announced with a main event only, lost its co-main, or emptied
 
             var fights = under.Select(m => new Fight
             {
@@ -578,18 +579,22 @@ public static class ForwardCalendar
             ev.Card.InsertRange(0, fights);
             LocalCircuit.YieldTo(world, fights);   // a promotion's booking beats a club card
             foreach (var m in under) { committed.Add(m.Red); committed.Add(m.Blue); }
+            // Nobody chose this card's second bout: the best draw takes the co-main, once (RunningOrder).
+            if (noCoMain) RunningOrder.Arrange(world, ev, holdCoMain: false);
         }
 
         // The running order of every card close to its date, the full ones too (popularity moves week to week):
-        // the network's main event, then the draws up the card into the broadcast window (RunningOrder).
+        // the draws up the card into the broadcast window (RunningOrder) first, so the network reads a sorted window
+        // the week the undercard goes in, then the network's main event (which leaves the main it moves down second
+        // from the top, where RunningOrder holds it).
         foreach (var ev in world.Events.Values
                      .Where(e => e.Status == EventStatus.Scheduled && e.Promotion != world.PlayerPromotion
                                  && e.Date >= today && e.Date.DayNumber - today.DayNumber <= UndercardFillDays)
                      .OrderBy(e => e.Date).ThenBy(e => e.Id.Value)
                      .ToList())
         {
-            HeadlineForTheNetwork(world, ev, newsOn: today);
             RunningOrder.Arrange(world, ev);
+            HeadlineForTheNetwork(world, ev, newsOn: today);
         }
     }
 
