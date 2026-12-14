@@ -580,13 +580,17 @@ public static class ForwardCalendar
             foreach (var m in under) { committed.Add(m.Red); committed.Add(m.Blue); }
         }
 
-        // The running order of every card close to its date, the full ones too (popularity moves week to week).
+        // The running order of every card close to its date, the full ones too (popularity moves week to week):
+        // the network's main event, then the draws up the card into the broadcast window (RunningOrder).
         foreach (var ev in world.Events.Values
                      .Where(e => e.Status == EventStatus.Scheduled && e.Promotion != world.PlayerPromotion
                                  && e.Date >= today && e.Date.DayNumber - today.DayNumber <= UndercardFillDays)
                      .OrderBy(e => e.Date).ThenBy(e => e.Id.Value)
                      .ToList())
+        {
             HeadlineForTheNetwork(world, ev, newsOn: today);
+            RunningOrder.Arrange(world, ev);
+        }
     }
 
     /// <summary>
@@ -644,8 +648,8 @@ public static class ForwardCalendar
             .Where(d => d.Requirements.Any(r => r.Kind == DealRequirementKind.MinStarPower && r.Threshold == bar))
             .Select(d => d.Partner).OrderBy(n => n, StringComparer.Ordinal).FirstOrDefault() ?? "The network";
         string body = (ev.Id.Value % 2 == 0)
-            ? $"{partner} wants the bigger name on top: {Bout(top)} now headlines {ShowLabel(promo, ev)}, and {Bout(was)} moves to the co-main."
-            : $"{Bout(was)} slides to the co-main. {partner} asked for a main-eventer its viewers know, and {Bout(top)} closes the show.";
+            ? $"{partner} wants the bigger name on top: {Bout(top)} now headlines {ShowLabel(promo, ev)}, and {Bout(was)} moves down the bill."
+            : $"{Bout(was)} gives up the top of the bill. {partner} asked for a main-eventer its viewers know, and {Bout(top)} closes the show.";
         News.Post(world, on, NewsCategory.General, $"{ev.Name} {NewMainEventMarker}", body, promo.Id, top.RedCorner, ev.Id);
     }
 
