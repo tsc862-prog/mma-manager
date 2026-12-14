@@ -13,15 +13,20 @@ namespace MmaManager.Tests;
 /// <c>git archive</c> export of 6871bd5 (main before PR #112 moved the day-one founding onto
 /// <see cref="WorldBuilder.OpenPlayerHouse"/>): the mid-game founding left the day-one founding exactly as it was.
 /// When the sim changes ON PURPOSE, recapture: set FOUNDED_IDENTITY_OUT to a file path and run this class.
+/// Recaptured on world/stars-main-card (an AI card's running order below its main event, Booking.RunningOrder: no draw,
+/// no field). All four keys move. w0 moves already at build: the day-one calendar (ForwardCalendar.SeedOpening) fills the
+/// close undercards and now sorts them, so the order of Event.Card differs (same bouts). w6 moves as in TickIdentityTests:
+/// the draws fight on the main card and the fight-week rolls walk the card in its new order. The w0 values were read from
+/// the CI failure log; the w6 values were recaptured locally with FOUNDED_IDENTITY_OUT (the local w0 matched CI exactly).
 /// </summary>
 public class FoundedWorldIdentityTests
 {
     private static readonly Dictionary<string, string> Expected = new(StringComparer.Ordinal)
     {
-        ["founded-womens-31-w0"] = "2F3EA0FFF8D37283036A",    // 2026-01-01, 6216 fighters
-        ["founded-womens-31-w6"] = "0B035E83B75F55AB4B7B",    // 2026-02-12, 3924 events, 6332 fighters
-        ["founded-menonly-32-w0"] = "7200DC19568A6EE14632",   // 2026-01-01, 5055 fighters
-        ["founded-menonly-32-w6"] = "9FA5D2FD847949845404",   // 2026-02-12, 3563 events, 5158 fighters
+        ["founded-womens-31-w0"] = "D38459C5E39DEAB3C477",    // 2026-01-01, 6216 fighters
+        ["founded-womens-31-w6"] = "C4E9A39304FFE6DAC7B5",    // 2026-02-12, 3924 events, 6334 fighters
+        ["founded-menonly-32-w0"] = "DF2C48C189AFB7B434E7",   // 2026-01-01, 5055 fighters
+        ["founded-menonly-32-w6"] = "DD22B0158A95A67DACA2",   // 2026-02-12, 3562 events, 5171 fighters
     };
 
     public static IEnumerable<object[]> Cases() => new[] { "founded-womens-31", "founded-menonly-32" }.Select(k => new object[] { k });
