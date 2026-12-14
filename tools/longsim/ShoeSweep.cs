@@ -25,6 +25,10 @@ public static class ShoeSweep
     {
         public int Prestige, Roster, Hires, Cards, FaPool, FaHome, Affordable, BestRead, AffordableTop5True;
         public double RosterCa, Payroll, Gate, Locals, Bouts;
+        // The house's screens and the market around it (reporting only, PR #111's shoesweep question).
+        public int TvDeals, Strikes, DealsEnded, LeftOrg, ToMarket, SkipDear, Pop50, Pop70;
+        public double RosterPop;
+        public int[] OffersByKind = new int[6], AiHeldByKind = new int[6], FreeByKind = new int[6];
     }
 
     private sealed class Run
@@ -37,6 +41,8 @@ public static class ShoeSweep
         public int ReSigned, Lapsed;
         public List<Year> Years = new();
         public Diag D = new();
+        public int? FirstCableWeek;   // weeks from the start to the house's first SpecialtyCable-or-better deal
+        public CardOrder Order = new();
     }
 
     /// <summary>
@@ -145,6 +151,7 @@ public static class ShoeSweep
             var ys = all.Where(r => r.Crossed.ContainsKey(t)).Select(r => (double)r.Crossed[t]).OrderBy(x => x).ToList();
             Console.WriteLine($"  reached {OrgSizing.Label(t),-12} {ys.Count,3}/{all.Count} · median crossing year {(ys.Count == 0 ? "-" : Median(ys).ToString("0.0"))}");
         }
+        PrintScreens(all, years);
         Console.WriteLine("  yearly means over seeds:  yr | prestige roster hires(cum) rosterCA | cards payroll/card gate/card bouts/card locals/card | FA pool (home) affordable bestRead top5TrueCA(affordable)");
         for (int y = 0; y < years; y++)
         {
@@ -154,6 +161,39 @@ public static class ShoeSweep
                 + $"{ys.Average(v => v.Cards),4:0.0} {ys.Average(v => v.Payroll),9:N0} {ys.Average(v => v.Gate),9:N0} {ys.Average(v => v.Bouts),4:0.0} {ys.Average(v => v.Locals),4:0.0} | "
                 + $"{ys.Average(v => v.FaPool),5:0} ({ys.Average(v => v.FaHome),4:0}) {ys.Average(v => v.Affordable),5:0.0} {ys.Average(v => v.BestRead),5:0.0} {ys.Average(v => v.AffordableTop5True),5:0.0}");
         }
+    }
+
+    // Every partner on the media ladder by rung (MediaService.Ladder is private: read once by reflection, reporting only).
+    private static readonly Lazy<List<(MediaKind Kind, string Name)>> LadderPartners = new(() =>
+    {
+        var list = new List<(MediaKind, string)>();
+        var ladder = (System.Collections.IEnumerable)typeof(MmaManager.Core.Sim.Finance.MediaService)
+            .GetField("Ladder", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!.GetValue(null)!;
+        foreach (var rung in ladder)
+        {
+            var kind = (MediaKind)rung.GetType().GetProperty("Kind")!.GetValue(rung)!;
+            foreach (var pp in (System.Collections.IEnumerable)rung.GetType().GetProperty("Partners")!.GetValue(rung)!)
+                list.Add((kind, (string)pp.GetType().GetProperty("Name")!.GetValue(pp)!));
+        }
+        return list;
+    });
+
+    // The house's screens, its people and the media market around it, by year (reporting only).
+    private static void PrintScreens(List<Run> all, int years)
+    {
+        var kinds = new[] { MediaKind.SpecialtyCable, MediaKind.CableSports, MediaKind.PrimeBroadcast, MediaKind.MajorStream };
+        var cw = all.Where(r => r.FirstCableWeek is not null).Select(r => (double)r.FirstCableWeek!.Value).OrderBy(x => x).ToList();
+        Console.WriteLine($"  SCREENS first cable-or-better deal: {cw.Count}/{all.Count} seeds · median week {(cw.Count == 0 ? "-" : Median(cw).ToString("0"))} · mean week {(cw.Count == 0 ? "-" : cw.Average().ToString("0"))}");
+        Console.WriteLine("  SCREENS by year (means over seeds): yr | TV deals held · strikes · deals ended | offers in the year spec/cable/prime/stream | AI-held spec/cable/prime/stream | free spec/cable/prime/stream | left to a house · to market · skipped too dear | roster pop · pop50+ · pop70+");
+        for (int y = 0; y < years; y++)
+        {
+            var ys = all.Where(r => r.Years.Count > y).Select(r => r.Years[y]).ToList();
+            if (ys.Count == 0) break;
+            string K(Func<Year, int[]> g) => string.Join("/", kinds.Select(k => ys.Average(v => g(v)[(int)k]).ToString("0.00")));
+            Console.WriteLine($"    {y + 1,2} | {ys.Average(v => v.TvDeals),4:0.00} · {ys.Average(v => v.Strikes),4:0.00} · {ys.Average(v => v.DealsEnded),4:0.00} | {K(v => v.OffersByKind)} | {K(v => v.AiHeldByKind)} | {K(v => v.FreeByKind)}"
+                + $" | {ys.Average(v => v.LeftOrg),5:0.0} · {ys.Average(v => v.ToMarket),5:0.0} · {ys.Average(v => v.SkipDear),5:0.0} | {ys.Average(v => v.RosterPop),5:0.0} · {ys.Average(v => v.Pop50),4:0.0} · {ys.Average(v => v.Pop70),4:0.0}");
+        }
+        CardOrder.Print(all.Select(r => r.Order).ToList(), "the script's house only, by its tier then");
     }
 
     // Half the cores (at least 2) unless --par N says otherwise: a local run must not take the whole machine.
@@ -668,10 +708,16 @@ public static class ShoeSweep
         var giants = new GiantWatch();
         var promisesSeen = new HashSet<int>();
         var lastTier = OrgSizing.SizeOf(nwf);
+        run.Order.Only = nwf.Id;
+        int week = 0;
+        var strikeSeen = new Dictionary<MediaDeal, int>(ReferenceEqualityComparer.Instance);
+        var offerSeen = new HashSet<DealOffer>(ReferenceEqualityComparer.Instance);
         try
         {
             for (int year = 1; year <= years; year++)
             {
+                var yr = new Year();
+                int left0 = run.D.PoachedOrSigned, market0 = run.D.ToMarket, dear0 = run.D.SkipDear;
                 for (int m = 0; m < 13 && !nwf.Defunct; m++)
                 {
                     foreach (var div in nwf.Divisions)
@@ -694,7 +740,20 @@ public static class ShoeSweep
                     giants.Sample(world, run.D);
                     for (int w = 0; w < 4; w++)
                     {
+                        run.Order.BeforeWeek(world);
                         tick.AdvanceWeek(world);
+                        run.Order.AfterWeek(world);
+                        week++;
+                        foreach (var md in nwf.MediaDeals)
+                        {
+                            int was = strikeSeen.TryGetValue(md, out var s0) ? s0 : 0;
+                            if (md.Strikes > was) yr.Strikes += md.Strikes - was;
+                            strikeSeen[md] = md.Strikes;
+                        }
+                        foreach (var gone in strikeSeen.Keys.Where(md => !nwf.MediaDeals.Contains(md)).ToList()) { strikeSeen.Remove(gone); yr.DealsEnded++; }
+                        foreach (var o in nwf.Offers) if (o.Media is { } mk && offerSeen.Add(o)) yr.OffersByKind[(int)mk]++;
+                        if (run.FirstCableWeek is null && nwf.MediaDeals.Any(md => md.Kind is MediaKind.SpecialtyCable or MediaKind.CableSports or MediaKind.PrimeBroadcast or MediaKind.MajorStream))
+                            run.FirstCableWeek = week;
                         giants.Scan(world, nwf, run.D, year);
                         offers.Scan(world, nwf, run.D);
                         if (dealRules && Court && !nwf.Defunct) { AnswerFreeAgentOffers(world, nwf, MaxAsk(), valuation, run.D); offers.Scan(world, nwf, run.D); }
@@ -734,8 +793,18 @@ public static class ShoeSweep
                 // The market the script shops: free agents in its divisions (home region in brackets).
                 var pool = world.FreeAgents().Where(f => f.Status == FighterStatus.Active && nwf.Divisions.Any(d => d.Matches(f))).ToList();
                 var affordable = pool.Where(f => valuation.Evaluate(world, f).AskingPurse.Amount <= MaxAsk()).ToList();
+                yr.TvDeals = nwf.MediaDeals.Count(md => md.Kind is not MediaKind.InHouseStream and not MediaKind.PpvCarrier);
+                yr.LeftOrg = run.D.PoachedOrSigned - left0; yr.ToMarket = run.D.ToMarket - market0; yr.SkipDear = run.D.SkipDear - dear0;
+                yr.RosterPop = roster.Count == 0 ? 0 : roster.Average(f => (double)f.Intangibles.Popularity.Value);
+                yr.Pop50 = roster.Count(f => f.Intangibles.Popularity.Value >= 50); yr.Pop70 = roster.Count(f => f.Intangibles.Popularity.Value >= 70);
+                var heldBy = world.Promotions.Values.Where(p => !p.Defunct && p.Id != nwf.Id).SelectMany(p => p.MediaDeals).ToList();
+                foreach (var md in heldBy) yr.AiHeldByKind[(int)md.Kind]++;
+                foreach (var (k, name) in LadderPartners.Value) if (MmaManager.Core.Sim.Finance.MediaService.PartnerFree(world, name)) yr.FreeByKind[(int)k]++;
+                yr.Prestige = nwf.Prestige.Value;
                 run.Years.Add(new Year
                 {
+                    TvDeals = yr.TvDeals, Strikes = yr.Strikes, DealsEnded = yr.DealsEnded, LeftOrg = yr.LeftOrg, ToMarket = yr.ToMarket, SkipDear = yr.SkipDear,
+                    RosterPop = yr.RosterPop, Pop50 = yr.Pop50, Pop70 = yr.Pop70, OffersByKind = yr.OffersByKind, AiHeldByKind = yr.AiHeldByKind, FreeByKind = yr.FreeByKind,
                     Prestige = nwf.Prestige.Value, Roster = roster.Count, Hires = hires, Cards = evs.Count,
                     RosterCa = roster.Count == 0 ? 0 : roster.Average(f => (double)FighterAbility.CurrentAbility(f)),
                     Payroll = (double)evs.Sum(e => e.Financials!.FighterPayroll.Amount) / cards,

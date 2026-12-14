@@ -27,6 +27,8 @@ public sealed class CardOrder
     }
 
     public readonly Dictionary<string, Row> By = new();
+    /// <summary>Set: watch only this house's cards (shoesweep's founded org, which the harness runs as an AI house).</summary>
+    public PromotionId? Only;
     private readonly Dictionary<EventId, string> _pending = new();
     private readonly Dictionary<FighterId, int> _pop = new();
 
@@ -38,6 +40,7 @@ public sealed class CardOrder
         foreach (var ev in world.Events.Values)
         {
             if (ev.Status != EventStatus.Scheduled || ev.Date > horizon || ev.Promotion == world.PlayerPromotion) continue;
+            if (Only is { } only && ev.Promotion != only) continue;
             if (world.Get(ev.Promotion) is not { } p || p.Defunct) continue;
             _pending[ev.Id] = p.Abbreviation == "AFC" ? "AFC" : OrgSizing.Label(OrgSizing.SizeOf(p));
             foreach (var f in ev.Card)
@@ -92,11 +95,11 @@ public sealed class CardOrder
         }
     }
 
-    public static void Print(List<CardOrder> runs)
+    public static void Print(List<CardOrder> runs, string who = "AI cards that ran")
     {
         if (runs.Count == 0) return;
         Console.WriteLine();
-        Console.WriteLine("  --- CARD ORDER (AI cards that ran; popularity read the week before; order and split as fought; DURABLE: Event.Card, MainCardFights) ---");
+        Console.WriteLine($"  --- CARD ORDER ({who}; popularity read the week before; order and split as fought; DURABLE: Event.Card, MainCardFights) ---");
         Console.WriteLine("    draw = the better-known corner's popularity. misordered = a prelim bout outdraws a main-card bout that is neither the main event nor a title fight.");
         foreach (var t in new[] { "AFC", "International", "Continental", "National", "Regional", "City", "Local" })
         {
