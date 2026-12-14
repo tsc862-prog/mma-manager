@@ -73,6 +73,34 @@ public static class Financials
     }
     private const decimal PpvPrice = 45m;
 
+    // --- Stadium nights -----------------------------------------------------
+
+    /// <summary>
+    /// Whether a room is a stadium (<see cref="Geography.Venues.StadiumFloor"/> seats or more), not one of a town's
+    /// three halls. A stadium is an OCCASION's room (<see cref="RoomFit"/>) and costs like one.
+    /// </summary>
+    public static bool IsStadium(Venue? venue) => venue is not null && venue.Capacity >= Geography.Venues.StadiumFloor;
+
+    /// <summary>
+    /// The fixed part of a stadium's hire: turning a football ground into a fight venue (the floor, the rigging, the
+    /// lighting truss, the screens, the crew that builds it and strikes it). Paid whoever comes; it is folded into the
+    /// room's stored rent (<see cref="Geography.WorldMap.AddStadiums"/>), so every quote that shows the hire shows it.
+    /// </summary>
+    public const decimal StadiumBuildOut = 500_000m;
+
+    /// <summary>
+    /// A stadium's hire a seat on top of the build-out, before a hash jitter of up to 2 either way (an arena's is
+    /// 7 to 11). With the build-out, a sold-out stadium on a big night nets about a third more at the door than the
+    /// sold-out arena beside it, and a half-full one nets well under it.
+    /// </summary>
+    public const decimal StadiumHirePerSeat = 20m;
+
+    /// <summary>
+    /// What a stadium night costs a head on top of a hall's 12 (stewards, transport, a bigger production per person):
+    /// a stadium crowd costs 20 a head before the night's tier multiplier.
+    /// </summary>
+    public const decimal StadiumStaffPerHead = 8m;
+
     /// <summary>
     /// Projected box office for a still-scheduled card: same attendance/gate/
     /// production model as settlement, with payroll estimated at purses plus
@@ -237,7 +265,7 @@ public static class Financials
         // Production scales with the actual house — a small-hall show is a few
         // staff and a rented cage, a packed arena is a television production.
         // (Rent rolls in so it flows through the box office and ledger.)
-        var production = new Money(Staging(world, attendance) * prodMult) + RentOf(world, venue);
+        var production = new Money(Staging(world, attendance, venue) * prodMult) + RentOf(world, venue);
         var payroll = Payroll(world, ev) + PpvPointsPayroll(world, ev, ppvRevenue);
 
         return new EventFinancials
@@ -259,9 +287,11 @@ public static class Financials
 
     private static decimal ProdMult(Event ev) => ev.Tier switch { EventTier.Ppv => 1.4m, EventTier.SuperCard => 1.8m, _ => 1.0m };
 
-    // Production before the card-scale multiplier and the rent: it scales with the actual house.
-    private static decimal Staging(World world, int attendance) =>
-        world.Mode == WorldMode.Origins ? OriginsProduction(attendance) : 10_000m + attendance * 12m;
+    // Production before the card-scale multiplier and the rent: it scales with the actual house (a stadium crowd costs
+    // more a head to stage: StadiumStaffPerHead).
+    private static decimal Staging(World world, int attendance, Venue? venue) =>
+        world.Mode == WorldMode.Origins ? OriginsProduction(attendance)
+        : 10_000m + attendance * (12m + (IsStadium(venue) ? StadiumStaffPerHead : 0m));
 
     /// <summary>
     /// What <paramref name="ev"/> nets at the door in <paramref name="room"/> if <paramref name="demand"/> people
@@ -272,7 +302,7 @@ public static class Financials
     {
         int seats = Math.Max(0, Math.Min(demand, room.Capacity));
         int prestige = world.Get(ev.Promotion)?.Prestige.Value ?? 40;
-        return seats * TicketPrice(world, prestige) * GateMult(ev) - Staging(world, seats) * ProdMult(ev) - RentOf(world, room).Amount;
+        return seats * TicketPrice(world, prestige) * GateMult(ev) - Staging(world, seats, room) * ProdMult(ev) - RentOf(world, room).Amount;
     }
 
     /// <summary>

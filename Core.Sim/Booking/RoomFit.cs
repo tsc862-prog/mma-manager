@@ -20,6 +20,14 @@ namespace MmaManager.Core.Sim.Booking;
 /// the player picks his own room, and Origins keeps its own rooms. The player's NEW card starts in this rule's room
 /// and the Card Desk marks it (<see cref="PlayerBooking.FittedRoom"/>), but once his card has a room only he moves
 /// it.</para>
+/// <para>A stadium (<see cref="Financials.IsStadium"/>) is an OCCASION's room: only a card at pay-per-view tier or
+/// above (<see cref="IsOccasion"/>) may be fitted to one. For an AI house that is its flagship night and a champ-vs-champ
+/// superfight, both staged at its biggest tier (a National house's biggest tier is a Fight Night, so it never does);
+/// an ordinary Fight Night stays in the arena even when it sells out (a sold-out arena is a top house's normal night).
+/// A flagship keeps its town's biggest hall unless the town has a stadium its crowd fills and that nets more
+/// (<see cref="RaiseTradition"/>). With stadium costs (<see cref="Financials.StadiumBuildOut"/>) a well-sold stadium
+/// nets moderately more than the sold-out arena, so these nights add to a top house's year without running its bank
+/// away (when any sold-out card could move up, the AFC's bank was 77% higher after fifteen years).</para>
 /// </summary>
 public static class RoomFit
 {
@@ -53,11 +61,13 @@ public static class RoomFit
 
     /// <summary>
     /// The room in <paramref name="city"/> for <paramref name="ev"/> as it stands (main event known; the undercard
-    /// does not move the crowd). Null when the city has no rooms.
+    /// does not move the crowd). Null when the city has no rooms. <paramref name="stadiums"/> false leaves the
+    /// stadiums out whatever the tier (the player's default room: he books a stadium himself or not at all).
     /// </summary>
-    public static Venue? Pick(World world, Event ev, CityId city)
+    public static Venue? Pick(World world, Event ev, CityId city, bool stadiums = true)
     {
-        var rooms = world.Venues.Values.Where(v => v.City == city).OrderBy(v => v.Id.Value).ToList();
+        var rooms = world.Venues.Values.Where(v => v.City == city && (stadiums || !Financials.IsStadium(v)))
+            .OrderBy(v => v.Id.Value).ToList();
         if (rooms.Count == 0) return null;
         // The night's own model. In the card's own city that is exactly what the box office will compute (the
         // clash with a rival's card that week included); in another city, the same card staged there.
@@ -67,9 +77,41 @@ public static class RoomFit
         return Choose(world, ev, rooms, demand);
     }
 
-    /// <summary>The rule on its own: the best-netting room the crowd fills to <see cref="MinFill"/>, else the smallest.</summary>
+    /// <summary>
+    /// Whether a card is an occasion a stadium may be booked for: pay-per-view tier or above. (An AI house stages only
+    /// its flagship and its superfights there; the player sets his own card's tier.)
+    /// </summary>
+    public static bool IsOccasion(Event ev) => ev.Tier >= EventTier.Ppv;
+
+    /// <summary>
+    /// A flagship night (an AI house in today's mode) moves from its town's biggest hall
+    /// (<see cref="Geography.WorldMap.BiggestVenueIn"/>, the tradition's address) up to a stadium in the same town when
+    /// the night is an occasion (<see cref="IsOccasion"/>), its crowd fills the stadium to <see cref="MinFill"/> and
+    /// the stadium nets more at the door; else it goes back to (or stays in) the hall. Never to a smaller room: the
+    /// tradition keeps its big house. Returns the room it left, or null if it stays.
+    /// </summary>
+    public static Venue? RaiseTradition(World world, Promotion promo, Event ev)
+    {
+        if (!AppliesTo(world, promo) || ev.VenueId is not { } current || world.Get(current) is not { } room) return null;
+        if (Geography.WorldMap.BiggestVenueIn(world, room.City) is not { } hall) return null;
+        var rooms = new List<Venue> { hall };
+        rooms.AddRange(world.Venues.Values.Where(v => v.City == room.City && Financials.IsStadium(v)).OrderBy(v => v.Id.Value));
+        // (Choose falls back to the smallest room, the hall, when the crowd fills none of them to half.)
+        var fit = rooms.Count == 1 ? hall : Choose(world, ev, rooms, Financials.Demand(world, ev)) ?? hall;
+        if (fit.Id == current) return null;
+        ev.VenueId = fit.Id;
+        ev.Venue = fit.Name;
+        if (world.Get(fit.City) is { } city) ev.Region = city.Region;
+        return room;
+    }
+
+    /// <summary>
+    /// The rule on its own: the best-netting room the crowd fills to <see cref="MinFill"/>, else the smallest. A stadium
+    /// is a candidate only for an occasion (<see cref="IsOccasion"/>).
+    /// </summary>
     internal static Venue? Choose(World world, Event ev, IReadOnlyList<Venue> rooms, int demand)
     {
+        if (!IsOccasion(ev) && rooms.Any(Financials.IsStadium)) rooms = rooms.Where(v => !Financials.IsStadium(v)).ToList();
         var fills = rooms.Where(v => demand >= MinFill * v.Capacity).ToList();
         if (fills.Count == 0)
             return rooms.OrderBy(v => v.Capacity).ThenBy(v => v.Id.Value).FirstOrDefault();

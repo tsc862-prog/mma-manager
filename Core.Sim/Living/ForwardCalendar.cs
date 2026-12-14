@@ -359,8 +359,10 @@ public static class ForwardCalendar
 
         foreach (var m in top) { committed.Add(m.Red); committed.Add(m.Blue); }
         HeadlineForTheNetwork(world, ev);
-        // The room fits the bout that now headlines (the network may have put another on top). A tradition keeps its house.
+        // The room fits the bout that now headlines (the network may have put another on top). A tradition keeps its
+        // house, or moves up to its town's stadium when that big night fills it (RoomFit.RaiseTradition).
         if (signature is null) Booking.RoomFit.Refit(world, promo, ev);
+        else Booking.RoomFit.RaiseTradition(world, promo, ev);
         if (!postNews) return true;
 
         // The authored fight that can't happen is news in its own right.
@@ -1013,16 +1015,19 @@ public static class ForwardCalendar
     /// (<see cref="Booking.RoomFit"/>: the box office's own demand for the bout that actually headlines, at the
     /// night's tier), as when AI cards were booked on the day. A card announced a month ahead keeps its city: a
     /// startup announced in its first week would otherwise be stuck in a thousand-seat club while twice that many
-    /// want in (that capped every new promotion's gate and killed them faster). A tradition keeps its big house; a
-    /// superfight is fitted like any other card (at its pay-per-view tier). If the card's announcement made the
+    /// want in (that capped every new promotion's gate and killed them faster). A tradition keeps its big house, or
+    /// its town's stadium when its crowd fills it (<see cref="Booking.RoomFit.RaiseTradition"/>); a superfight is
+    /// fitted like any other card (at its pay-per-view tier, so a stadium is open to it). If the card's announcement made the
     /// news (and so named the room), the move is a headline too, so the announcement and the result never
     /// disagree. Called once a night, so at most one such headline per card.
     /// </summary>
     internal static void FitRoomOnTheNight(World world, Event ev)
     {
         if (world.Get(ev.Promotion) is not { } promo || ev.Promotion == world.PlayerPromotion) return;
-        if (SignatureEvents.IsSignature(world, ev)) return;
-        if (Booking.RoomFit.Refit(world, promo, ev) is not { } room || world.Get(ev.VenueId!.Value) is not { } fit) return;
+        var moved = SignatureEvents.IsSignature(world, ev)
+            ? Booking.RoomFit.RaiseTradition(world, promo, ev)
+            : Booking.RoomFit.Refit(world, promo, ev);
+        if (moved is not { } room || world.Get(ev.VenueId!.Value) is not { } fit) return;
         // A card whose announcement made the news named its room: say it moved.
         if (MeritsHeadline(world, ev, AuthoredBookingOn(world, ev) is not null))
             News.Post(world, ev.Date, NewsCategory.General,

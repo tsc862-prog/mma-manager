@@ -73,6 +73,29 @@ public static class WorldMap
         }
     }
 
+    /// <summary>
+    /// Add the stadium-scale rooms (<see cref="Venues.Stadiums"/>) to today's world, AFTER the history is built so the
+    /// back-dated cards keep the rooms they had and the ids of every other venue stay put. A stadium is hired like one:
+    /// the build-out (<see cref="Booking.Financials.StadiumBuildOut"/>) plus a seat's hire well above a hall's
+    /// (<see cref="Booking.Financials.StadiumHirePerSeat"/>, jittered by a hash of the name). Nothing is drawn: this
+    /// takes nothing from any RNG stream.
+    /// </summary>
+    public static void AddStadiums(World world)
+    {
+        foreach (var (cityName, name, capacity) in Venues.Stadiums)
+        {
+            var city = world.Cities.Values.FirstOrDefault(c => c.Name == cityName);
+            if (city is null || world.Venues.Values.Any(v => v.Name == name)) continue;
+            var venue = new Venue
+            {
+                Id = world.NewVenueId(), Name = name, City = city.Id, Capacity = capacity,
+                Rent = new Money(Booking.Financials.StadiumBuildOut
+                                 + capacity * (Booking.Financials.StadiumHirePerSeat + Hash(name, 3, 2))),   // 18 to 22 a seat on top
+            };
+            world.Venues[venue.Id] = venue;
+        }
+    }
+
     // A stable, seed-independent jitter in [-range, range] from a string key — used
     // to vary static geography (MMA interest) without touching the world RNG stream.
     private static int Hash(string key, int salt, int range)
@@ -102,6 +125,7 @@ public static class WorldMap
     {
         int target = promo.Prestige.Value * 220;   // roughly how many seats it can move
         return world.Venues.Values
+            .Where(v => !Booking.Financials.IsStadium(v))   // an ordinary night's estimate: a stadium is an occasion's room
             .Where(v => world.Get(v.City)?.Region == promo.BaseRegion
                         && Org.OrgReach.CanBookIn(world, promo, v.City))
             .OrderBy(v => Math.Abs(v.Capacity - target))
@@ -109,9 +133,13 @@ public static class WorldMap
             .FirstOrDefault();
     }
 
-    /// <summary>The biggest house in town — where a tradition goes once a year.</summary>
+    /// <summary>
+    /// The biggest house in town — where a tradition goes once a year. The town's own halls only: a stadium-scale room
+    /// (<see cref="Venues.StadiumFloor"/>) is never a tradition's default; a top house's flagship moves up to one only
+    /// when its crowd fills it (<see cref="Booking.RoomFit.RaiseTradition"/>).
+    /// </summary>
     public static Venue? BiggestVenueIn(World world, CityId city) =>
-        world.Venues.Values.Where(v => v.City == city)
+        world.Venues.Values.Where(v => v.City == city && v.Capacity < Venues.StadiumFloor)
             .OrderByDescending(v => v.Capacity).ThenBy(v => v.Id.Value)
             .FirstOrDefault();
 
@@ -123,6 +151,8 @@ public static class WorldMap
     /// (<see cref="Booking.RoomFit"/>), and the player's new card starts in that fit
     /// (<see cref="Booking.PlayerBooking.FittedRoom"/>): this estimate has a flat 900 for the headliner and no market
     /// multipliers, and left the giants in rooms half their crowd.</para>
+    /// <para>Never a stadium (<see cref="Booking.Financials.IsStadium"/>): this is an ordinary night's room, and a
+    /// stadium is an occasion's (the player may still pick one himself).</para>
     /// </summary>
     public static Venue? PickVenueIn(World world, Promotion promo, CityId city)
     {
@@ -135,7 +165,7 @@ public static class WorldMap
                      + Reputation.OrgInCity(promo, city) * 78
                      + (world.Get(city) is { } c ? Reputation.OrgInRegion(world, promo, c.Region) * 14 : 0);
         return world.Venues.Values
-            .Where(v => v.City == city)
+            .Where(v => v.City == city && !Booking.Financials.IsStadium(v))
             .OrderBy(v => Math.Abs(v.Capacity - expected))
             .ThenBy(v => v.Id.Value)
             .FirstOrDefault();

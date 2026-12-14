@@ -43,19 +43,19 @@ public class RoomFitTests
     }
 
     [Fact]
-    public void A25kDraw_TakesThe25kRoom_NotThe12kRoom()
+    public void A25kDraw_TakesThe24kRoom_NotThe12kRoom()
     {
         var w = Build(4);
         var afc = House(w, "AFC");
         var city = afc.HomeCity!.Value;
         var small = Room(w, city, 12_000);
-        var big = Room(w, city, 25_000);
+        var big = Room(w, city, 24_000);   // (25,000 seats is a stadium, an occasion's room: StadiumVenueTests)
         var ev = Card(w, afc);
 
         Assert.Same(big, RoomFit.Choose(w, ev, new[] { small, big }, 25_000));
         Assert.Same(big, RoomFit.Choose(w, ev, new[] { big, small }, 26_800));   // more than either holds: the bigger one
         // The big room pays: its extra 13,000 seats are worth more than its extra rent.
-        Assert.True(Financials.DoorNet(w, ev, big, 25_000) > Financials.DoorNet(w, ev, small, 25_000));
+        Assert.True(Financials.DoorNet(w, ev, big, 25_000) > Financials.DoorNet(w, ev, small, 25_000));   // (its extra 12,000)
     }
 
     [Fact]
@@ -107,7 +107,7 @@ public class RoomFitTests
         Assert.Same(RoomFit.Choose(w, ev, rooms, Financials.Demand(w, ev)), room);
         // The flagship with two 100-popularity headliners fills its home town's arena (the old pick put it in a
         // 4,080-seat hall with 16,700 wanting in).
-        Assert.Equal(rooms.Max(v => v.Capacity), room.Capacity);
+        Assert.Equal(rooms.Where(v => v.Capacity < Venues.StadiumFloor).Max(v => v.Capacity), room.Capacity);   // the arena, not the stadium beside it: 20,000 want in
         Assert.True(Financials.Demand(w, ev) >= RoomFit.MinFill * room.Capacity);
         Assert.True(WorldMap.PickVenueIn(w, afc, city)!.Capacity < room.Capacity);
     }
@@ -168,7 +168,7 @@ public class RoomFitTests
         var ev = new EventService().CreateEvent(w, afc.Id, "AFC Test Night", w.CurrentDate.AddDays(3), ReadyBouts(w, afc, 3), city);
         var smallest = Smallest(w, city);
         ev.VenueId = smallest.Id; ev.Venue = smallest.Name;
-        var arena = w.Venues.Values.Where(v => v.City == city).OrderByDescending(v => v.Capacity).ThenBy(v => v.Id.Value).First();
+        var arena = w.Venues.Values.Where(v => v.City == city && v.Capacity < Venues.StadiumFloor).OrderByDescending(v => v.Capacity).ThenBy(v => v.Id.Value).First();
         Assert.True(WorldMap.PickVenueIn(w, afc, city)!.Capacity < arena.Capacity);   // the old rule would not get there
 
         new WorldTick().RunEventLive(w, ev, playByPlay: false);
