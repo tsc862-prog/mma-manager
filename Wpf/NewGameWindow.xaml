@@ -7,7 +7,7 @@
     <Border x:Name="Root" Background="{StaticResource Bg}" Padding="22,18">
         <StackPanel>
             <TextBlock Text="START A NEW CAREER" FontSize="19" FontWeight="Bold" Foreground="{StaticResource Gold}" />
-            <TextBlock Text="Build a fight promotion from nothing, take the keys to an established one, or go back to 1993 and the night the sport began."
+            <TextBlock Text="Build a fight promotion from nothing, take the keys to an established one, watch today's sport from ringside, or go back to 1993 and the night the sport began."
                        Foreground="{StaticResource TextSecondary}" Margin="0,4,0,14" />
 
             <!-- ============ Found a new promotion ============ -->
@@ -106,6 +106,47 @@
                             </StackPanel>
                         </ScrollViewer>
                     </Border>
+                </Grid>
+            </Border>
+
+            <!-- ============ Watch today's sport: no house of your own ============ -->
+            <RadioButton x:Name="WatchMode" Foreground="{StaticResource TextPrimary}" Checked="OnModeChanged" Unchecked="OnModeChanged">
+                <StackPanel Margin="4,0,0,0">
+                    <TextBlock Text="Watch the sport" FontWeight="SemiBold" FontSize="14" />
+                    <TextBlock Text="Run nothing. Take a seat at ringside in today's world and follow the champions, the feuds and the houses as they rise and fall."
+                               Foreground="{StaticResource TextMuted}" FontSize="11.5" TextWrapping="Wrap" />
+                </StackPanel>
+            </RadioButton>
+
+            <Border x:Name="WatchPanel" Background="{StaticResource Surface}" BorderBrush="{StaticResource Border}" BorderThickness="1"
+                    CornerRadius="4" Padding="14,12" Margin="22,8,0,14" Visibility="Collapsed">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <StackPanel>
+                        <TextBlock Text="A seat at ringside" FontSize="17" FontWeight="Bold" Foreground="{StaticResource Gold}" />
+                        <TextBlock Foreground="{StaticResource TextSecondary}" FontSize="12.5" TextWrapping="Wrap" LineHeight="19" Margin="0,6,0,0"
+                                   Text="You own no promotion. Every house in the world is run by someone else, and you watch it happen: who holds the belts, what is on this week, the big results, the grudges, which houses climb and which go under. Advance a week, a month or three months at a time; the clock stops early when a house opens, folds or is bought, and tells you why." />
+                        <TextBlock Text="You see what the public sees: records, results and reputations. Nobody scouts for you, and there is no inbox or money to manage. A watcher cannot found a house later in today's world; start a new career for that."
+                                   Foreground="{StaticResource TextMuted}" FontSize="11.5" TextWrapping="Wrap" Margin="0,8,0,0" />
+                    </StackPanel>
+                    <!-- the people whose houses you'd be watching -->
+                    <ItemsControl Grid.Column="1" x:Name="WatchFaces" Margin="18,2,0,0" VerticalAlignment="Top" Focusable="False">
+                        <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate><StackPanel Orientation="Horizontal" /></ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <StackPanel Width="86" Margin="6,0,0,0">
+                                    <ContentControl Style="{StaticResource PersonFace}" Content="{Binding OwnerName}" Width="64" Height="64" HorizontalAlignment="Center" />
+                                    <TextBlock Text="{Binding OwnerName}" FontSize="11" FontWeight="SemiBold" TextAlignment="Center" TextWrapping="Wrap" Margin="0,5,0,0" />
+                                    <TextBlock Text="{Binding Spec.Abbreviation}" FontSize="10.5" Foreground="{StaticResource TextMuted}" TextAlignment="Center" />
+                                </StackPanel>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
                 </Grid>
             </Border>
 

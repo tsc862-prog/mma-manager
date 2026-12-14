@@ -1167,7 +1167,9 @@ public sealed partial class MainViewModel : ObservableObject
         if (_world is null) return;
         if (IsObserving)
         {
-            Desktop.Notify("🔔", "A seat at ringside", "No promotion of your own yet. Watch the sport take shape, and found yours when you're ready.",
+            Desktop.Notify("🔔", "A seat at ringside", IsWatchingToday
+                    ? "No promotion of your own: today's sport is yours to watch. The champions, the feuds and the big nights are on Ringside."
+                    : "No promotion of your own yet. Watch the sport take shape, and found yours when you're ready.",
                 () => Desktop.Open("ringside"));
             return;
         }
@@ -1221,6 +1223,9 @@ public sealed partial class MainViewModel : ObservableObject
         DateText = _world.CurrentDate.ToString("dddd, d MMMM yyyy");
         BalanceText = player?.Balance.ToString() ?? (IsObserving ? "Watching from ringside" : "—");
         OnPropertyChanged(nameof(IsObserving));
+        OnPropertyChanged(nameof(IsWatchingOrigins));
+        OnPropertyChanged(nameof(IsWatchingToday));
+        OnPropertyChanged(nameof(QuarterTip));
         OnPropertyChanged(nameof(ScoutTip));
         // No house of the player's: Ringside replaces the house's apps (and they come back when he founds one).
         Desktop.SetObserving(IsObserving);

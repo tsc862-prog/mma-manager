@@ -1832,6 +1832,42 @@ public partial class App : Application
                         vm.Tournament.ShowNight(night.Id);
                     }
                 }
+                else if (e.Args.Contains("--watch"))
+                {
+                    // Today's sport from ringside (New Game > Watch the sport): --watch [--seed N] [--weeks N] [--months N],
+                    // the spectator's clock run a week / a month at a time as the taskbar does (0 = day one).
+                    // --watchback renders the fight-night window instead, a finished night watched back from Ringside.
+                    ulong seed = e.Args.Contains("--seed") ? ulong.Parse(e.Args[Array.IndexOf(e.Args, "--seed") + 1]) : 42;
+                    vm.StartWorld(WorldBuilder.Options.ModernObserver(seed), NewGameWindow.WatchSummary);
+                    int wweeks = e.Args.Contains("--weeks") ? int.Parse(e.Args[Array.IndexOf(e.Args, "--weeks") + 1]) : 0;
+                    int wmonths = e.Args.Contains("--months") ? months : 0;
+                    for (int i = 0; i < wmonths; i++) vm.AdvanceMonthCommand.Execute(null);
+                    for (int i = 0; i < wweeks; i++) vm.AdvanceWeekCommand.Execute(null);
+                    var r = vm.Ringside;
+                    Console.WriteLine($"WATCH {vm.LiveWorld!.CurrentDate:d MMM yyyy}: stop '{r.Stop?.Kicker}' / '{r.Stop?.Headline}' / '{r.Stop?.Detail}'; status '{vm.StatusText}'");
+                    if (e.Args.Contains("--watchback"))
+                    {
+                        var night = r.LastNights.FirstOrDefault(n => n.CanWatch) ?? throw new InvalidOperationException("no finished night to watch back");
+                        vm.WatchNightForHarness(night.Id);
+                        vm.Watch.SkipToEnd();
+                        if (vm.Watch.BoutWithScorecard is >= 0 and var scored) vm.Watch.ShowBout(scored);
+                        var ww = new WatchWindow { DataContext = vm };
+                        var wr = (FrameworkElement)ww.Content;
+                        const int WW = 1480, WH = 900;
+                        for (int pass = 0; pass < 2; pass++)
+                        {
+                            wr.Measure(new Size(WW, WH)); wr.Arrange(new Rect(new Size(WW, WH))); wr.UpdateLayout();
+                            System.Windows.Threading.Dispatcher.CurrentDispatcher.Invoke(System.Windows.Threading.DispatcherPriority.SystemIdle, new Action(() => { }));
+                        }
+                        var wrtb = new RenderTargetBitmap(WW, WH, 96, 96, PixelFormats.Pbgra32);
+                        wrtb.Render(wr);
+                        var wenc = new PngBitmapEncoder(); wenc.Frames.Add(BitmapFrame.Create(wrtb));
+                        using (var fs = File.Create(e.Args[^1])) wenc.Save(fs);
+                        Console.WriteLine($"RENDERAPP watched back {night.Name} -> {Path.GetFullPath(e.Args[^1])}");
+                        Environment.Exit(0);
+                        return;
+                    }
+                }
                 else
                     for (int i = 0; i < months; i++) vm.AdvanceMonthCommand.Execute(null);
                 if (e.Args.Contains("--card"))
@@ -2672,6 +2708,7 @@ public partial class App : Application
                 }
                 if (e.Args.Contains("--origins")) win.ChooseOrigins(int.Parse(e.Args[Array.IndexOf(e.Args, "--origins") + 1]));
                 if (e.Args.Contains("--ringside")) win.ChooseRingside();   // Origins, watching from ringside
+                if (e.Args.Contains("--watch")) win.ChooseWatch();         // today's sport, watching (no house)
                 var root = (FrameworkElement)win.Content;
                 // The window sizes to its content: measure it at its width, then draw it at the height it wants.
                 for (int pass = 0; pass < 2; pass++)
@@ -2760,8 +2797,11 @@ public partial class App : Application
                 return msg.Replace("\r", " ").Replace("\n", " ");
             }
 
+            // --only a,b: run just these cases (by label).
+            var only = e.Args.Contains("--only") ? e.Args[Array.IndexOf(e.Args, "--only") + 1].Split(',') : null;
             void Smoke(string label, Action<MainViewModel> setup)
             {
+                if (only is not null && !only.Contains(label)) return;
                 MainWindow win;
                 MainViewModel vm;
                 try
@@ -2847,6 +2887,66 @@ public partial class App : Application
                 Console.WriteLine($"OK    ringside+ saved and loaded at {vm.LiveWorld!.CurrentDate:d MMM yyyy}; apps [{string.Join(", ", vm.Desktop.PromotionApps.Select(a => a.Id))}]");
                 vm.AdvanceWeekCommand.Execute(null);
             });
+            // Today's sport from ringside (New Game > Watch the sport): day one, then a week, a month and three months on,
+            // saved and loaded back, a finished night watched back. Every app on the desk is then opened as above.
+            Smoke("watch", vm =>
+            {
+                vm.StartWorld(WorldBuilder.Options.ModernObserver(42), NewGameWindow.WatchSummary);
+                WatchCheck(vm, "watch");
+            });
+            Smoke("watch+", vm =>
+            {
+                vm.StartWorld(WorldBuilder.Options.ModernObserver(42), NewGameWindow.WatchSummary);
+                vm.AdvanceWeekCommand.Execute(null);
+                Console.WriteLine($"OK    watch+   a week: {vm.LiveWorld!.CurrentDate:d MMM yyyy} | {vm.Ringside.Stop?.Kicker} | {vm.Ringside.Stop?.Headline} | {vm.Ringside.Stop?.Detail}");
+                vm.AdvanceMonthCommand.Execute(null);
+                Console.WriteLine($"OK    watch+   a month: {vm.LiveWorld.CurrentDate:d MMM yyyy} | {vm.Ringside.Stop?.Kicker} | {vm.Ringside.Stop?.Headline} | {vm.Ringside.Stop?.Detail}");
+                vm.AdvanceQuarterCommand.Execute(null);
+                Console.WriteLine($"OK    watch+   three months: {vm.LiveWorld.CurrentDate:d MMM yyyy} | {vm.Ringside.Stop?.Kicker} | {vm.Ringside.Stop?.Headline} | {vm.Ringside.Stop?.Detail}");
+                if (vm.AdvanceChapterCommand.CanExecute(null)) throw new InvalidOperationException("Next Chapter offered in today's world");
+                if (vm.FoundPromotionCommand.CanExecute(null)) throw new InvalidOperationException("founding offered in today's world");
+                string tmp = Path.Combine(Path.GetTempPath(), $"watch-smoke-{Environment.ProcessId}.mmasave");
+                MmaManager.Persistence.SaveGame.Save(vm.LiveWorld, tmp);
+                vm.LoadFromPath(tmp);
+                File.Delete(tmp);
+                if (!vm.IsObserving || !vm.IsWatchingToday) throw new InvalidOperationException("a watcher's save loaded back with a house, or as Origins");
+                Console.WriteLine($"OK    watch+   saved and loaded at {vm.LiveWorld!.CurrentDate:d MMM yyyy}");
+                vm.AdvanceWeekCommand.Execute(null);
+                WatchCheck(vm, "watch+");
+                // A finished night watched back (the Ringside button), read-only.
+                if (vm.Ringside.LastNights.FirstOrDefault(n => n.CanWatch) is { } night)
+                {
+                    string before = $"{vm.LiveWorld!.CurrentDate} {vm.LiveWorld.Events.Count} {vm.LiveWorld.News.Count} {vm.LiveWorld.Fighters.Values.Sum(f => (long)f.Record.Wins)}";
+                    vm.WatchNightForHarness(night.Id);
+                    vm.Watch.SkipToEnd();
+                    string after = $"{vm.LiveWorld.CurrentDate} {vm.LiveWorld.Events.Count} {vm.LiveWorld.News.Count} {vm.LiveWorld.Fighters.Values.Sum(f => (long)f.Record.Wins)}";
+                    if (before != after) throw new InvalidOperationException($"watching a night back changed the world: {before} -> {after}");
+                    Console.WriteLine($"OK    watch+   watched back {night.Name}: {vm.Watch.CardRows.Count} bouts on the sheet, card over {vm.Watch.CardOver}");
+                    // The broadcast window itself, laid out with that night in it.
+                    var ww = new WatchWindow { DataContext = vm };
+                    var wr = (FrameworkElement)ww.Content;
+                    wr.Measure(new Size(1480, 900)); wr.Arrange(new Rect(new Size(1480, 900))); wr.UpdateLayout();
+                    new RenderTargetBitmap(1480, 900, 96, 96, PixelFormats.Pbgra32).Render(wr);
+                    ww.Close();
+                }
+                else Console.WriteLine("OK    watch+   no finished card to watch back in the last two weeks");
+            });
+            // What a watcher of today's sport must (and must not) have: Ringside home, no house apps, no chapters.
+            static void WatchCheck(MainViewModel vm, string label)
+            {
+                var apps = vm.Desktop.PromotionApps.Select(a => a.Id).ToList();
+                string[] houseOnly = { "home", "briefing", "roster", "book", "planner", "contracts", "finance", "media", "org", "inbox", "tryout" };
+                if (!vm.IsObserving || !vm.IsWatchingToday || vm.IsWatchingOrigins) throw new InvalidOperationException("not watching today's sport");
+                if (apps.Intersect(houseOnly).Any()) throw new InvalidOperationException($"house apps on a watcher's desk: {string.Join(", ", apps.Intersect(houseOnly))}");
+                if (vm.Desktop.WorldApps.Any(a => a.Id == "story")) throw new InvalidOperationException("the Story So Far on today's desk");
+                vm.Desktop.Open("home");   // a house's front page is Ringside while watching
+                if (!vm.Desktop.Windows.Any(x => x.Spec.Id == "ringside")) throw new InvalidOperationException("home did not open Ringside");
+                var r = vm.Ringside;
+                Console.WriteLine($"OK    {label,-8} {vm.LiveWorld!.CurrentDate:d MMM yyyy}: apps [{string.Join(", ", apps)}]; hero '{r.ChapterHeadline}'; "
+                    + $"summit {r.SummitName} with {r.Champions.Count} champions; houses {r.Houses.Count} (+ '{r.MoreHousesLine}'); names {r.Names.Count}; "
+                    + $"next {r.NextNights.Count}, last {r.LastNights.Count}; feuds {r.Feuds.Count}; gone '{r.GoneLine}'; notes [{string.Join(" | ", vm.DeskNotes)}]");
+                if (r.Champions.Count == 0) throw new InvalidOperationException("no champions at the summit");
+            }
             // Skips equal single weeks: three-month and Next Chapter skips vs the same number of Week clicks.
             static string Fingerprint(MmaManager.Core.Model.World w) =>
                 $"{w.CurrentDate:yyyy-MM-dd} fighters {w.Fighters.Count} pop {w.Fighters.Values.Sum(f => (long)f.Intangibles.Popularity.Value)} "
@@ -2917,7 +3017,7 @@ public partial class App : Application
         if (e.Args.Contains("--closecheck"))
         {
             int code;
-            try { code = CloseCheckHarness.Run(hold: e.Args.Contains("--hold")); }
+            try { code = CloseCheckHarness.Run(hold: e.Args.Contains("--hold"), only: e.Args.Contains("--only") ? e.Args[Array.IndexOf(e.Args, "--only") + 1].Split(',') : null); }
             catch (Exception ex) { Console.WriteLine("CLOSECHECK FAIL: " + ex); code = 1; }
             Environment.Exit(code);
             return;

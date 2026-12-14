@@ -80,19 +80,28 @@ public partial class NewGameWindow : Window
         foreach (var house in OriginsStart.Houses) HouseBox.Items.Add(house);
         HouseBox.SelectedIndex = 0;
         RingsideFaces.ItemsSource = OriginsStart.Houses;
+        // Watching today's sport: the people behind the five biggest houses (designed owners, faces or initials).
+        WatchFaces.ItemsSource = TakeoverBox.Items.OfType<TakeoverRow>().Where(r => r.HasOwner).Take(5).ToList();
 
         SeedBox.Text = Random.Shared.Next(1, 1_000_000).ToString();
     }
 
-    /// <summary>Origins takes the window's room: the other two starts fold away while it is chosen.</summary>
+    /// <summary>Origins and watching take the window's room: the two house starts fold away while either is chosen.</summary>
     private void OnModeChanged(object sender, RoutedEventArgs e)
     {
-        if (OriginsPanel is null || FoundPanel is null || TakeoverPanel is null) return;
-        bool origins = OriginsMode.IsChecked == true;
+        if (OriginsPanel is null || FoundPanel is null || TakeoverPanel is null || WatchPanel is null) return;
+        bool origins = OriginsMode.IsChecked == true, watch = WatchMode.IsChecked == true;
         OriginsPanel.Visibility = origins ? Visibility.Visible : Visibility.Collapsed;
-        FoundPanel.Visibility = origins ? Visibility.Collapsed : Visibility.Visible;
-        TakeoverPanel.Visibility = origins ? Visibility.Collapsed : Visibility.Visible;
+        WatchPanel.Visibility = watch ? Visibility.Visible : Visibility.Collapsed;
+        FoundPanel.Visibility = origins || watch ? Visibility.Collapsed : Visibility.Visible;
+        TakeoverPanel.Visibility = origins || watch ? Visibility.Collapsed : Visibility.Visible;
     }
+
+    /// <summary>Harness hook: show today's "Watch the sport" choice.</summary>
+    internal void ChooseWatch() => WatchMode.IsChecked = true;
+
+    /// <summary>The status line for a watcher's start in today's world.</summary>
+    public const string WatchSummary = "You took a seat at ringside: no house of your own, just the sport as it is today.";
 
     private void OnHouseChanged(object sender, RoutedEventArgs e)
     {
@@ -190,6 +199,11 @@ public partial class NewGameWindow : Window
             };
             Summary = $"You founded {name} — {new Money(scale.Balance)} in the bank, an empty gym, and "
                       + $"{city ?? FighterRow.Pretty(region.ToString())} as home turf. Hire your fighters, book loud, climb.";
+        }
+        else if (WatchMode.IsChecked == true)
+        {
+            Result = WorldBuilder.Options.ModernObserver(seed);
+            Summary = WatchSummary;
         }
         else if (OriginsMode.IsChecked == true && Watching)
         {

@@ -2908,12 +2908,16 @@
         </DataTemplate>
 
         <!-- ===================================================================== RINGSIDE
-             The observer's screens (an Origins world with no house of the player's): Ringside, the founding
+             The observer's screens (a world with no house of the player's, Origins or today's): Ringside, the founding
              window and the open tryout.
                RingsideStopBanner        Border: why the clock stopped while watching (Tag=True: a big moment).
                FoundCard                 Border: the standing call to found a promotion (gold edge).
                RingsideHouseTemplate     RingsideHouse: logo, owner face, where, what its nights are, public standing.
-               RingsideNightTemplate     RingsideNight: a past or coming night as one card line (opens the event).
+               RingsideNightTemplate     RingsideNight: a past or coming night as one card line (opens the event;
+                                         "▶ Watch" on a finished card plays it back in the fight-night window).
+               SummitCard                Border: today's sport, the summit's champions (FoundCard's gold edge).
+               RingsideChampionTemplate  RingsideChampion: face, name, belt, record and reign (opens the profile).
+               RingsideFeudTemplate      RingsideFeud: two faces in the corner colours, the feud, booked or simmering.
                RingsideSceneTemplate     RingsideScene: one national scene, when it woke and what it holds.
                FoundingCityTemplate      FoundingCityRow: a city in the founding list (refused ones greyed, reason as tooltip).
                TryoutManTemplate         TryoutManCard: a man the open tryout signed (face, age, division, scouts' read).
@@ -2988,13 +2992,70 @@
                     CommandParameter="{Binding Id}" ToolTip="Open the night">
                 <DockPanel Margin="10,8">
                     <Image DockPanel.Dock="Left" Source="{Binding Logo}" Width="34" Height="34" Margin="0,0,10,0" VerticalAlignment="Top" />
+                    <!-- a finished card can be watched back, bout by bout (RingsideViewModel.WatchNightCommand) -->
+                    <Button x:Name="watch" DockPanel.Dock="Right" Style="{StaticResource Button.Link}" Content="▶ Watch" FontSize="12"
+                            VerticalAlignment="Center" Margin="8,0,0,0" CommandParameter="{Binding Id}"
+                            Command="{Binding DataContext.WatchNightCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                            ToolTip="Watch the card back, bout by bout: the tale of the tape, the stats and the judges' cards" />
                     <StackPanel>
-                        <TextBlock Text="{Binding Name}" Style="{StaticResource Text.Heading}" FontSize="13.5" />
-                        <TextBlock Text="{Binding When}" Style="{StaticResource Text.Caption}" FontSize="11.5" />
+                        <TextBlock Text="{Binding Name}" Style="{StaticResource Text.Heading}" FontSize="13.5" TextTrimming="CharacterEllipsis" />
+                        <TextBlock Text="{Binding When}" Style="{StaticResource Text.Caption}" FontSize="11.5" TextTrimming="CharacterEllipsis" />
                         <TextBlock Text="{Binding Line}" Style="{StaticResource Text.Secondary}" FontSize="12" Margin="0,2,0,0" />
                     </StackPanel>
                 </DockPanel>
             </Button>
+            <DataTemplate.Triggers>
+                <DataTrigger Binding="{Binding CanWatch}" Value="False"><Setter TargetName="watch" Property="Visibility" Value="Collapsed" /></DataTrigger>
+            </DataTemplate.Triggers>
+        </DataTemplate>
+        <!-- Today's sport: the summit's champions (gold card) and the feuds -->
+        <Style x:Key="SummitCard" TargetType="Border" BasedOn="{StaticResource FoundCard}">
+            <Setter Property="Padding" Value="18,14" />
+        </Style>
+        <DataTemplate x:Key="RingsideChampionTemplate">
+            <Button Style="{StaticResource CardButton}" Margin="0,0,6,6" Command="{x:Static mvvm:AppCommands.OpenFighter}"
+                    CommandParameter="{Binding Id}" ToolTip="Open the profile">
+                <DockPanel Margin="8,5">
+                    <Border DockPanel.Dock="Left" Width="38" Height="38" CornerRadius="19" ClipToBounds="True" Background="{StaticResource SurfaceSunken}" Margin="0,0,10,0">
+                        <Image Source="{Binding Face.Image}" Stretch="UniformToFill" VerticalAlignment="Top" RenderOptions.BitmapScalingMode="HighQuality" />
+                    </Border>
+                    <StackPanel VerticalAlignment="Center">
+                        <TextBlock Style="{StaticResource Text.Heading}" FontSize="13" TextTrimming="CharacterEllipsis">
+                            <Run Text="{Binding Name, Mode=OneWay}" /><Run Text="  " /><Run Text="{Binding Belt, Mode=OneWay}" FontSize="11" FontWeight="SemiBold" Foreground="{StaticResource Gold}" />
+                        </TextBlock>
+                        <TextBlock Text="{Binding Line}" Style="{StaticResource Text.Caption}" FontSize="11" TextTrimming="CharacterEllipsis" />
+                    </StackPanel>
+                </DockPanel>
+            </Button>
+        </DataTemplate>
+        <DataTemplate x:Key="RingsideFeudTemplate">
+            <Border Background="{StaticResource CardFill}" BorderBrush="{StaticResource PanelEdge}" BorderThickness="1"
+                    CornerRadius="{StaticResource Radius.Card}" Padding="8,7" Margin="0,0,0,6">
+                <DockPanel>
+                    <Button DockPanel.Dock="Left" Style="{StaticResource Button.Link}" Command="{x:Static mvvm:AppCommands.OpenFighter}" CommandParameter="{Binding AId}" ToolTip="Open the profile">
+                        <Border Width="40" Height="40" CornerRadius="20" ClipToBounds="True" Background="{StaticResource SurfaceSunken}" BorderBrush="{StaticResource Crimson}" BorderThickness="1.5">
+                            <Image Source="{Binding AFace.Image}" Stretch="UniformToFill" VerticalAlignment="Top" RenderOptions.BitmapScalingMode="HighQuality" />
+                        </Border>
+                    </Button>
+                    <Button DockPanel.Dock="Right" Style="{StaticResource Button.Link}" Command="{x:Static mvvm:AppCommands.OpenFighter}" CommandParameter="{Binding BId}" ToolTip="Open the profile">
+                        <Border Width="40" Height="40" CornerRadius="20" ClipToBounds="True" Background="{StaticResource SurfaceSunken}" BorderBrush="{StaticResource ToneInfo}" BorderThickness="1.5">
+                            <Image Source="{Binding BFace.Image}" Stretch="UniformToFill" VerticalAlignment="Top" RenderOptions.BitmapScalingMode="HighQuality" />
+                        </Border>
+                    </Button>
+                    <StackPanel Margin="10,0" VerticalAlignment="Center">
+                        <DockPanel>
+                            <Border x:Name="tag" DockPanel.Dock="Right" Background="{StaticResource ToneWarnDim}" CornerRadius="{StaticResource Radius.Pill}" Padding="7,0" VerticalAlignment="Center" Margin="6,0,0,0">
+                                <TextBlock Text="{Binding Tag}" FontSize="9.5" FontWeight="Bold" Foreground="{StaticResource Gold}" />
+                            </Border>
+                            <TextBlock Text="{Binding Title}" Style="{StaticResource Text.Heading}" FontSize="13" TextWrapping="Wrap" />
+                        </DockPanel>
+                        <TextBlock Text="{Binding Line}" Style="{StaticResource Text.Caption}" FontSize="11" TextWrapping="Wrap" />
+                    </StackPanel>
+                </DockPanel>
+            </Border>
+            <DataTemplate.Triggers>
+                <DataTrigger Binding="{Binding HasTag}" Value="False"><Setter TargetName="tag" Property="Visibility" Value="Collapsed" /></DataTrigger>
+            </DataTemplate.Triggers>
         </DataTemplate>
         <DataTemplate x:Key="RingsideSceneTemplate">
             <Border Background="{StaticResource CardFill}" BorderBrush="{StaticResource PanelEdge}" BorderThickness="1"
