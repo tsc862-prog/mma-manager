@@ -6,8 +6,8 @@
     <!-- RINGSIDE: home for a player who has no promotion yet (Origins, watching). The story first (the chapter
          the sport is in, and why the clock stopped), the standing call to found a house, then the people: the
          houses, the names people are talking about, the nights, the scenes. Everything opens the existing apps.
-         Today's sport (a modern world, watching) swaps the era for the big story in the news, the founding call for
-         the summit's champions, and the scenes for the feuds (IsToday / IsOrigins).
+         Today's sport (a modern world, watching) swaps the era for the big story in the news, the scenes for the
+         summit's champions and the feuds, and makes the founding call a slim strip above the summit (IsToday / IsOrigins).
          DataContext = MainViewModel (the shell); the screen reads Ringside. -->
     <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto" Background="{StaticResource Bg}"
                   DataContext="{Binding Ringside}">
@@ -114,6 +114,27 @@
                     </StackPanel>
                 </Border>
             </Grid>
+
+            <!-- Today's sport: the standing call to found his own house, a slim strip between the story and the summit
+                 (above the fold on any desk; the hero row's right-hand side is the big night's poster) -->
+            <Border Style="{StaticResource FoundCard}" Padding="18,12" Margin="0,0,0,16" Visibility="{Binding IsToday, Converter={StaticResource BoolToVis}}">
+                <DockPanel>
+                    <StackPanel DockPanel.Dock="Right" VerticalAlignment="Center" Margin="18,0,0,0" Width="250">
+                        <Button Content="Found your promotion…" Command="{Binding FoundCommand}" Style="{StaticResource Button.Primary}"
+                                HorizontalAlignment="Stretch" Padding="14,9" FontSize="14"
+                                ToolTip="Name it, pick its home and its size, and see what you would open with. You can still back out before the doors open." />
+                        <TextBlock Text="{Binding FoundRefusal}" Style="{StaticResource Text.FieldRefusal}" />
+                    </StackPanel>
+                    <StackPanel DockPanel.Dock="Left" VerticalAlignment="Center" Margin="0,0,22,0">
+                        <TextBlock Text="RATHER RUN ONE THAN WATCH?" Style="{StaticResource Text.Kicker}" Foreground="{StaticResource Gold}" />
+                        <TextBlock Text="Found your promotion" Style="{StaticResource Text.Display}" FontSize="22" Margin="0,2,0,0" />
+                    </StackPanel>
+                    <StackPanel VerticalAlignment="Center">
+                        <TextBlock Text="{Binding FoundLine}" FontWeight="SemiBold" Foreground="{StaticResource Gold}" FontSize="12.5" TextWrapping="Wrap" />
+                        <TextBlock Text="{Binding FoundDetail}" Style="{StaticResource Text.Secondary}" LineHeight="18" Margin="0,3,0,0" />
+                    </StackPanel>
+                </DockPanel>
+            </Border>
 
             <!-- Today's sport: who holds the belts at the summit -->
             <Border Style="{StaticResource SummitCard}" Margin="0,0,0,16" Visibility="{Binding IsToday, Converter={StaticResource BoolToVis}}">
