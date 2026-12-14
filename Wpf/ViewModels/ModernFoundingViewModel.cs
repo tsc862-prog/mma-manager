@@ -122,6 +122,7 @@ public sealed class ModernFoundingViewModel : FoundingForm
                                    + "with a bank, a backer and a tryout of local kids, and climbs from there.";
     public override double WindowWidth => 1300;
     public override double WindowHeight => 860;   // (the divisions summary sits under the toggles without scrolling; still fits a 1080p desk)
+    public override double MinWindowWidth => 1100;
     protected override string Suggest(string name) => ModernFounding.SuggestAbbreviation(_w, name);
     protected override void Changed() => Refresh();
 
@@ -253,7 +254,7 @@ public sealed class ModernFoundingViewModel : FoundingForm
         {
             if (value is null || !Set(ref _scale, value)) return;
             // The size's own set follows the size, unless he has made his own pick.
-            if (!_linesEdited) ApplyClasses(_choices.Scales[value.Index].Divisions);
+            if (!_linesEdited) { _chosenPreset = 0; ApplyClasses(_choices.Scales[value.Index].Divisions); }
             BuildPresets();
             Error = "";
             Refresh();
@@ -276,18 +277,29 @@ public sealed class ModernFoundingViewModel : FoundingForm
         OnPropertyChanged(nameof(SelectedPreset));
     }
 
-    /// <summary>The preset the toggles match right now (null: his own pick). Picking one sets the toggles to it.</summary>
+    /// <summary>The preset he picked, by its place in <see cref="Presets"/> (rebuilt with the size), or -1 once he toggles a line.</summary>
+    private int _chosenPreset = 0;
+
+    private HashSet<WeightClass> OnClasses() => _lines.Where(l => l.On).Select(l => l.Class).ToHashSet();
+
+    /// <summary>
+    /// The preset he picked while the toggles still match it; otherwise the first the toggles match (null: his own pick).
+    /// Picking one sets the toggles to it. (A lane with exactly the size's own set stays the lane he picked.)
+    /// </summary>
     public FoundingPreset? SelectedPreset
     {
         get
         {
-            var on = _lines.Where(l => l.On).Select(l => l.Class).ToHashSet();
+            var on = OnClasses();
+            if (_chosenPreset >= 0 && _chosenPreset < Presets.Count && on.SetEquals(Presets[_chosenPreset].Classes))
+                return Presets[_chosenPreset];
             return Presets.FirstOrDefault(p => on.SetEquals(p.Classes));
         }
         set
         {
             if (value is null) return;
-            _linesEdited = !ReferenceEquals(value, Presets.FirstOrDefault());
+            _chosenPreset = Presets.IndexOf(value);
+            _linesEdited = _chosenPreset != 0;
             ApplyClasses(value.Classes);
             Error = "";
             Refresh();
@@ -296,7 +308,7 @@ public sealed class ModernFoundingViewModel : FoundingForm
 
     public ICommand RestoreSetCommand { get; }
     /// <summary>The toggles are off the size's own set: "back to the set" is offered.</summary>
-    public bool OffTheSet => !ReferenceEquals(SelectedPreset, Presets.FirstOrDefault());
+    public bool OffTheSet => Presets.Count > 0 && !OnClasses().SetEquals(Presets[0].Classes);
     public string RestoreSetText => $"Back to the {_choices.Scales[_scale.Index].Name.ToLowerInvariant()} set";
 
     private void ApplyClasses(IReadOnlyList<WeightClass> classes)
@@ -313,6 +325,7 @@ public sealed class ModernFoundingViewModel : FoundingForm
     private void LineToggled()
     {
         _linesEdited = true;
+        _chosenPreset = -1;
         Error = "";
         Refresh();
     }
@@ -365,6 +378,28 @@ public sealed class ModernFoundingViewModel : FoundingForm
 
     /// <summary>The sim's refusal of founding with exactly this form today (empty when the doors would open).</summary>
     public override string BlockReason => _preview?.Refusal ?? _choices.Refusal ?? "";
+
+    internal enum RefusalField { General, Name, Abbreviation, City, Scale, Divisions }
+
+    /// <summary>A name no house carries, for asking the sim whether the typed one is what it refuses.</summary>
+    private const string ProbeName = "Founding Form Probe";
+
+    /// <summary>
+    /// Which field the sim refused: put an accepted value in each field in the sim's own order and see whether the
+    /// refusal changes. A refusal that never changes (not today, a house already his) is general.
+    /// </summary>
+    internal RefusalField RefusedField(DateOnly today, string refusal)
+    {
+        var spec = Spec();
+        if (_choices.Refusal is not null) return RefusalField.General;
+        bool Moves(ModernFoundingSpec s) => ModernFounding.Preview(_w, today, s).Refusal != refusal;
+        if (Moves(spec = spec with { Name = ProbeName })) return RefusalField.Name;
+        if (Moves(spec = spec with { Abbreviation = ModernFounding.SuggestAbbreviation(_w, ProbeName) })) return RefusalField.Abbreviation;
+        if (_allCities.Count > 0 && Moves(spec = spec with { City = _allCities[0].City.Id })) return RefusalField.City;
+        if (Moves(spec = spec with { Scale = ModernFounding.DefaultScale })) return RefusalField.Scale;
+        if (Moves(spec with { Divisions = null })) return RefusalField.Divisions;
+        return RefusalField.General;
+    }
 
     private ModernFoundingSpec Spec() => new(Name, Abbreviation, _city?.City.Id ?? default, _scale.Index,
         _lines.Where(l => l.On).Select(l => l.Class).ToList(), _womens);
@@ -424,18 +459,22 @@ public sealed class ModernFoundingViewModel : FoundingForm
         }
         MarketsEmpty = _city is null ? "Pick a home city to see the market in each division." : "Open a division to see its market.";
 
-        // The refusal, beside the field it concerns (the sim checks in this order: name, abbreviation, city, size, divisions).
+        // The refusal, beside the field it concerns. Which field is found by asking the sim, not by reading its words:
+        // it checks name, abbreviation, city, size, divisions in that order, so the first field that, set to a value it
+        // accepts, changes the refusal is the one refused. (A name like "Capital City Abbreviation FC" lands under Name.)
         string r = p.Refusal ?? "";
         NameRefusal = AbbreviationRefusal = CityRefusal = ScaleRefusal = DivisionsRefusal = GeneralRefusal = "";
         if (r.Length > 0)
         {
-            if (r.Contains("abbreviation", StringComparison.OrdinalIgnoreCase)) AbbreviationRefusal = r;
-            else if (r.Contains("name", StringComparison.OrdinalIgnoreCase) || r.Contains("already a promotion called", StringComparison.OrdinalIgnoreCase))
-                NameRefusal = Name.Trim().Length == 0 ? "" : r;   // (an untouched name box is not an error yet: the commit bar says it)
-            else if (r.Contains("city", StringComparison.OrdinalIgnoreCase)) CityRefusal = r;
-            else if (r.Contains("how big", StringComparison.OrdinalIgnoreCase)) ScaleRefusal = r;
-            else if (r.Contains("division", StringComparison.OrdinalIgnoreCase) || r.Contains("weight class", StringComparison.OrdinalIgnoreCase)) DivisionsRefusal = r;
-            else GeneralRefusal = r;
+            switch (RefusedField(today, r))
+            {
+                case RefusalField.Name: NameRefusal = Name.Trim().Length == 0 ? "" : r; break;   // (an untouched name box is not an error yet: the commit bar says it)
+                case RefusalField.Abbreviation: AbbreviationRefusal = r; break;
+                case RefusalField.City: CityRefusal = r; break;
+                case RefusalField.Scale: ScaleRefusal = r; break;
+                case RefusalField.Divisions: DivisionsRefusal = r; break;
+                default: GeneralRefusal = r; break;
+            }
         }
 
         foreach (var l in _lines) l.Redescribe();

@@ -4,7 +4,7 @@
         xmlns:vm="clr-namespace:MmaManager.Wpf.ViewModels"
         xmlns:controls="clr-namespace:MmaManager.Wpf.Controls"
         Title="Found your promotion" Width="1120" Height="760"
-        WindowStartupLocation="CenterOwner" ResizeMode="NoResize"
+        WindowStartupLocation="CenterOwner" ResizeMode="CanResize"
         Background="#16191E" ShowInTaskbar="False">
     <!-- FOUND YOUR PROMOTION, from ringside, in either world. The header and the commit bar are the form's
          (FoundingForm: words, BlockReason, Error, FoundCommand); the body is the form's own template below:

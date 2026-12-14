@@ -16,8 +16,20 @@ public partial class FoundPromotionWindow : Window
     {
         InitializeComponent();
         DataContext = vm;
-        Width = vm.WindowWidth;
-        Height = vm.WindowHeight;
+        // The form's size where the screen has room; on a smaller work area (a laptop at 125% or 150% scaling), the
+        // work area less a margin, so the commit bar never falls under the taskbar. The columns scroll inside.
+        var fit = Fit(vm, WorkAreaOverride ?? SystemParameters.WorkArea);
+        Width = fit.Width; Height = fit.Height;
+        MinWidth = fit.MinWidth; MinHeight = fit.MinHeight;
+        // CenterOwner can still put it past the work area's edge (an owner on its own monitor, or moved): pull it back in.
+        Loaded += (_, _) =>
+        {
+            var wa = WorkAreaOverride ?? SystemParameters.WorkArea;
+            if (Left + ActualWidth > wa.Right) Left = Math.Max(wa.Left, wa.Right - ActualWidth);
+            if (Top + ActualHeight > wa.Bottom) Top = Math.Max(wa.Top, wa.Bottom - ActualHeight);
+            if (Left < wa.Left) Left = wa.Left;
+            if (Top < wa.Top) Top = wa.Top;
+        };
         if (interactive)
             vm.Confirm = (body, detail) => MessageWindow.Ask($"Open {vm.Name.Trim()}?", body, detail, "Open the doors", "Not yet");
         vm.Done = () => { if (IsLoaded) DialogResult = true; };
@@ -25,6 +37,20 @@ public partial class FoundPromotionWindow : Window
     }
 
     public FoundingForm Model => (FoundingForm)DataContext;
+
+    /// <summary>Harness: pretend the screen's work area is this (render the window as a small laptop would show it).</summary>
+    internal static Rect? WorkAreaOverride;
+
+    /// <summary>Room kept between the window and the work area's edges when it has to shrink.</summary>
+    public const double ScreenMargin = 16;
+
+    /// <summary>The window's size and minimum on a work area: the form's own size, capped to the area less a margin.</summary>
+    internal static (double Width, double Height, double MinWidth, double MinHeight) Fit(FoundingForm vm, Rect workArea)
+    {
+        double maxW = Math.Max(320, workArea.Width - 2 * ScreenMargin), maxH = Math.Max(320, workArea.Height - 2 * ScreenMargin);
+        double w = Math.Min(vm.WindowWidth, maxW), h = Math.Min(vm.WindowHeight, maxH);
+        return (w, h, Math.Min(vm.MinWindowWidth, w), Math.Min(vm.MinWindowHeight, h));
+    }
 
     private static T? Find<T>(DependencyObject root, string name) where T : FrameworkElement
     {

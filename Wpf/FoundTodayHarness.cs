@@ -66,6 +66,56 @@ internal static class FoundTodayHarness
         return f.Result;
     }
 
+    /// <summary>
+    /// Refusals land under the field the sim refused, whatever words they carry; and a picked preset stays picked
+    /// even when another preset has the same divisions.
+    /// </summary>
+    static void CheckRouting(World w, string label)
+    {
+        var taken = w.Promotions.Values.Where(p => !p.Defunct).OrderByDescending(p => p.Prestige.Value).ThenBy(p => p.Id.Value).First();
+        void Expect(string what, ModernFoundingViewModel f, Func<ModernFoundingViewModel, string> field)
+        {
+            if (f.BlockReason.Length == 0) throw new InvalidOperationException($"{what}: not refused");
+            if (field(f) != f.BlockReason) throw new InvalidOperationException(
+                $"{what}: '{f.BlockReason}' landed under the wrong field (name '{f.NameRefusal}', abbr '{f.AbbreviationRefusal}', city '{f.CityRefusal}', scale '{f.ScaleRefusal}', divisions '{f.DivisionsRefusal}', general '{f.GeneralRefusal}')");
+        }
+
+        // A good name full of other fields' words, with a taken abbreviation: the abbreviation is refused.
+        var f1 = new ModernFoundingViewModel(w) { Name = "Capital City Abbreviation FC" };
+        f1.PickCity(DefaultCity);
+        f1.Abbreviation = taken.Abbreviation;
+        Expect("taken abbreviation", f1, f => f.AbbreviationRefusal);
+        // The same words, with no city: the city is refused, not the name.
+        var f2 = new ModernFoundingViewModel(w) { Name = "Capital City Abbreviation FC" };
+        Expect("no city", f2, f => f.CityRefusal);
+        // A taken name: the name is refused.
+        var f3 = new ModernFoundingViewModel(w) { Name = taken.Name };
+        f3.PickCity(DefaultCity);
+        Expect("taken name", f3, f => f.NameRefusal);
+        // Every men's division off: the divisions are refused.
+        var f4 = new ModernFoundingViewModel(w) { Name = "Capital City Abbreviation FC" };
+        f4.PickCity(DefaultCity);
+        foreach (var l in f4.Lines.Where(l => l.On).ToList()) l.On = false;
+        Expect("no divisions", f4, f => f.DivisionsRefusal);
+
+        // Every preset, picked, is the one highlighted (a lane with exactly the size's own set included).
+        var f5 = new ModernFoundingViewModel(w) { Name = "Capital City Abbreviation FC" };
+        int twins = 0;
+        foreach (var s in f5.Scales)
+        {
+            f5.SelectedScale = s;
+            for (int i = 0; i < f5.Presets.Count; i++)
+            {
+                var pick = f5.Presets[i];
+                f5.SelectedPreset = pick;
+                if (!ReferenceEquals(f5.SelectedPreset, pick)) throw new InvalidOperationException($"picked '{pick.Name}' at {s.Name}, '{f5.SelectedPreset?.Name}' is highlighted");
+                if (i > 0 && pick.Classes.ToHashSet().SetEquals(f5.Presets[0].Classes)) twins++;
+            }
+            f5.SelectedPreset = f5.Presets[0];
+        }
+        Console.WriteLine($"OK    {label,-8} refusals land by field (abbr, city, name, divisions; the name 'Capital City Abbreviation FC'); every preset stays picked ({twins} lane(s) equal to a size's set)");
+    }
+
     static string Fingerprint(World w) =>
         $"{w.CurrentDate} player {w.HasPlayer} houses {w.Promotions.Count} fighters {w.Fighters.Count} mail {w.Mail.Count} news {w.News.Count} "
         + $"bank {w.Promotions.Values.Sum(p => p.Balance.Amount)}";
@@ -95,6 +145,7 @@ internal static class FoundTodayHarness
         if (refused.NameRefusal.Length == 0) throw new InvalidOperationException($"the taken name's refusal was not set by the name: '{refused.BlockReason}'");
         if (Fingerprint(w) != before) throw new InvalidOperationException($"a refused founding changed the world: {before} -> {Fingerprint(w)}");
         Console.WriteLine($"OK    {label,-8} refused as it should: '{refused.Error}', the world unchanged");
+        CheckRouting(w, label);
 
         // The real one.
         var form = Form(w, "filled", Array.Empty<string>());

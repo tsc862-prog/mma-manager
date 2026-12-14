@@ -13,7 +13,10 @@ public sealed record FoundingStep(string Number, string Title, string Detail, IC
 /// DOORS OPEN: the moment a watcher of today's sport founds his own house (<see cref="ModernFounding.Found"/>).
 /// His house as it stands that day: the logo, the name and the home, the bank, the backer, the year's ask, the
 /// founding class with their faces (his scouts' reads now: <see cref="FighterCardModel"/> reads through his house),
-/// and the three things to do next (the accountant's first letter, kept as <see cref="Letter"/>, is the third). Built from the sim's result; holds ids.
+/// and the three things to do next (the accountant's first letter, kept as <see cref="Letter"/>, is the third).
+/// Built once from the sim's result and shown at once, so it holds the class as <see cref="FighterCardModel"/>s, which
+/// hold that day's <see cref="Fighter"/> and <see cref="World"/> objects, not ids. Nothing re-reads it after a refresh:
+/// opening a fighter from a card goes by his id, and the moment is gone once dismissed.
 /// </summary>
 public sealed class FoundingMoment : MomentViewModel
 {

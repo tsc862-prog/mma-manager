@@ -23,9 +23,12 @@ public abstract class FoundingForm : ObservableObject
     public abstract string Lede { get; }
     public virtual string FoundButton => "Open the doors…";
     public virtual string FoundTip => "Asks once more first: there is no going back to ringside";
-    /// <summary>The window's size for this form.</summary>
+    /// <summary>The window's size for this form, on a screen with room for it (the window shrinks to a smaller work area).</summary>
     public virtual double WindowWidth => 1120;
     public virtual double WindowHeight => 760;
+    /// <summary>The smallest the window may be dragged to (or shrunk to fit a screen) before its columns stop reading.</summary>
+    public virtual double MinWindowWidth => 960;
+    public virtual double MinWindowHeight => 600;
 
     /// <summary>The abbreviation the sim suggests for a name (never one it would refuse).</summary>
     protected abstract string Suggest(string name);

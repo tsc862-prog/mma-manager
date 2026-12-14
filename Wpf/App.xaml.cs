@@ -10,6 +10,31 @@ namespace MmaManager.Wpf;
 
 public partial class App : Application
 {
+    /// <summary>
+    /// `--workarea W H` (founding renders): the screen's work area to fit the founding window to, as a smaller screen
+    /// would give it (1080p at 150% scaling is 1280 x 688 above the taskbar). Null: the real one.
+    /// </summary>
+    private static Rect? FoundingWorkArea(string[] args)
+    {
+        int at = Array.IndexOf(args, "--workarea");
+        return at < 0 ? null : new Rect(0, 0, double.Parse(args[at + 1], System.Globalization.CultureInfo.InvariantCulture), double.Parse(args[at + 2], System.Globalization.CultureInfo.InvariantCulture));
+    }
+
+    /// <summary>
+    /// The founding window's client size, the part the render draws: with --workarea, the fitted window less its title
+    /// bar and frame (so a render proves what shows on that screen); otherwise the form's size, as before.
+    /// </summary>
+    private static (int W, int H) FoundingClient(FoundPromotionWindow dlg)
+    {
+        if (FoundPromotionWindow.WorkAreaOverride is null) return ((int)dlg.Width, (int)dlg.Height);
+        double frameX = 2 * SystemParameters.ResizeFrameVerticalBorderWidth + 2 * SystemParameters.FixedFrameVerticalBorderWidth;
+        double frameY = SystemParameters.WindowCaptionHeight + 2 * SystemParameters.ResizeFrameHorizontalBorderHeight + 2 * SystemParameters.FixedFrameHorizontalBorderHeight;
+        int w = (int)(dlg.Width - frameX), h = (int)(dlg.Height - frameY);
+        Console.WriteLine($"FOUNDING window fitted to work area {FoundPromotionWindow.WorkAreaOverride.Value.Width}x{FoundPromotionWindow.WorkAreaOverride.Value.Height}: "
+                          + $"{dlg.Width}x{dlg.Height} (min {dlg.MinWidth}x{dlg.MinHeight}), client {w}x{h}");
+        return (w, h);
+    }
+
     protected override void OnStartup(StartupEventArgs e)
     {
         // Every command-line hook below runs headless and needs a game to exist,
@@ -1856,9 +1881,10 @@ public partial class App : Application
                         var form = FoundTodayHarness.Form(lw, fstate, e.Args);
                         if (fstate is "empty" or "filled" or "refused")
                         {
+                            FoundPromotionWindow.WorkAreaOverride = FoundingWorkArea(e.Args);
                             var dlg = new FoundPromotionWindow(form, interactive: false);
                             var fr = (FrameworkElement)dlg.Content;
-                            int FW = (int)dlg.Width, FH = (int)dlg.Height;
+                            var (FW, FH) = FoundingClient(dlg);
                             for (int pass = 0; pass < 3; pass++)
                             {
                                 fr.Measure(new Size(FW, FH)); fr.Arrange(new Rect(new Size(FW, FH))); fr.UpdateLayout();
@@ -2647,8 +2673,10 @@ public partial class App : Application
 
                 if (state == "found")
                 {
+                    FoundPromotionWindow.WorkAreaOverride = FoundingWorkArea(e.Args);
                     var dlg = new FoundPromotionWindow(Founding(), interactive: false);
-                    Snap((FrameworkElement)dlg.Content, (int)dlg.Width, (int)dlg.Height, p);
+                    var (cw, ch) = FoundingClient(dlg);
+                    Snap((FrameworkElement)dlg.Content, cw, ch, p);
                 }
                 else
                 {
