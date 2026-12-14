@@ -134,22 +134,30 @@ public static class ModernFounding
     /// The three scales a founding offers, the start screen's (Wpf NewGameWindow.Scales, which carries a
     /// generated-pool size too; mid-game the founding class and the market stand in for that pool).
     /// </summary>
-    public static IReadOnlyList<FoundingScale> Scales { get; } = new[]
+    /// <remarks>
+    /// Every list handed out here is a read-only wrapper over a private copy (<see cref="Frozen{T}"/>): a caller that
+    /// casts one and writes to it gets an exception, and nothing it does can reach the AI's own arrays (the startups'
+    /// lanes, the day-one founding's default divisions and women's classes).
+    /// </remarks>
+    public static IReadOnlyList<FoundingScale> Scales { get; } = Frozen(new[]
     {
         new FoundingScale("Shoestring", "Two divisions, $100,000, and an empty gym — hire every fighter yourself. The hardest road, the best story.",
-            new Money(100_000m), 8, new[] { WeightClass.Lightweight, WeightClass.Welterweight }),
+            new Money(100_000m), 8, Frozen(new[] { WeightClass.Lightweight, WeightClass.Welterweight })),
         new FoundingScale("Regional startup", "A modest $250,000 bankroll and three empty divisions — build your roster from the free-agent market.",
-            new Money(250_000m), 15, WorldBuilder.FoundingSpec.DefaultDivisions),
+            new Money(250_000m), 15, Frozen(WorldBuilder.FoundingSpec.DefaultDivisions)),
         new FoundingScale("Funded challenger", "Serious backers, $1,000,000, five divisions to fill — arrive just below the established players.",
-            new Money(1_000_000m), 28, new[] { WeightClass.Featherweight, WeightClass.Lightweight, WeightClass.Welterweight, WeightClass.Middleweight, WeightClass.LightHeavyweight }),
-    };
+            new Money(1_000_000m), 28, Frozen(new[] { WeightClass.Featherweight, WeightClass.Lightweight, WeightClass.Welterweight, WeightClass.Middleweight, WeightClass.LightHeavyweight })),
+    });
 
-    /// <summary>The lanes the AI startups pick from (<see cref="WorldEvents.StartupNiches"/>), offered as ready-made division sets.</summary>
+    /// <summary>The lanes the AI startups pick from (<see cref="WorldEvents.StartupNiches"/>), offered as ready-made division sets (copies).</summary>
     public static IReadOnlyList<FoundingLane> Lanes { get; } =
-        WorldEvents.StartupNiches.Select(n => new FoundingLane(n.Flavor, n.Classes)).ToArray();
+        Frozen(WorldEvents.StartupNiches.Select(n => new FoundingLane(n.Flavor, Frozen(n.Classes))));
 
-    /// <summary>The women's divisions a founded house opens (a day-one founding's two).</summary>
-    public static IReadOnlyList<WeightClass> WomensDivisions => WorldBuilder.FounderWomensClasses;
+    /// <summary>The women's divisions a founded house opens (a day-one founding's two; a copy).</summary>
+    public static IReadOnlyList<WeightClass> WomensDivisions { get; } = Frozen(WorldBuilder.FounderWomensClasses);
+
+    /// <summary>A read-only wrapper over a private copy: no cast reaches the source.</summary>
+    private static IReadOnlyList<T> Frozen<T>(IEnumerable<T> items) => Array.AsReadOnly(items.ToArray());
 
     /// <summary>The abbreviation a name suggests, never one <see cref="Found"/> would refuse (<see cref="PlayerFounding.SuggestAbbreviation"/>).</summary>
     public static string SuggestAbbreviation(World world, string name) => PlayerFounding.SuggestAbbreviation(world, name);
@@ -183,7 +191,7 @@ public static class ModernFounding
                 ? $"There is too little of {date.Year} left to judge you on: the owner's targets start on 1 January."
                 : $"For the rest of {date.Year} the owner wants {Objectives.ShowsForRestOfYear(date)} show(s) and the year finished in the black.",
         };
-        return new ModernFoundingChoices(Unavailable(world), cities, Scales, DefaultScale, Lanes, WomensDivisions, notes);
+        return new ModernFoundingChoices(Unavailable(world) ?? PlayerFounding.DateRefusal(world, date), cities, Scales, DefaultScale, Lanes, WomensDivisions, notes);
     }
 
     /// <summary>
@@ -192,7 +200,7 @@ public static class ModernFounding
     /// </summary>
     public static ModernFoundingPreview Preview(World world, DateOnly date, ModernFoundingSpec spec)
     {
-        string? refusal = Validate(world, spec, out _, out _, out var city, out var scale, out var mens, out var womens);
+        string? refusal = Validate(world, date, spec, out _, out _, out var city, out var scale, out var mens, out var womens);
         var s = scale ?? Scales[DefaultScale];
         var homes = HomesOfLiveHouses(world);
         var capitals = Enum.GetValues<Region>()
@@ -217,12 +225,12 @@ public static class ModernFounding
 
     /// <summary>
     /// Found the player's house in today's world on <paramref name="date"/>. Null, with the reason in words, when it
-    /// cannot be founded: not today's world, a house already his, a name or abbreviation missing, malformed or taken,
+    /// cannot be founded: not today's world, a house already his, a date that is not the world's today, a name or abbreviation missing, malformed or taken,
     /// no such city, no such scale, or divisions that are not men's weight classes.
     /// </summary>
     public static ModernFoundingResult? Found(World world, DateOnly date, ModernFoundingSpec spec, out string? refused)
     {
-        refused = Validate(world, spec, out var name, out var abbr, out var city, out var scale, out var mens, out var womens);
+        refused = Validate(world, date, spec, out var name, out var abbr, out var city, out var scale, out var mens, out var womens);
         if (refused is not null) return null;
         var country = world.Get(city!.Country);
 
@@ -259,7 +267,7 @@ public static class ModernFounding
     }
 
     /// <summary>Everything the founding checks, in the order the screen would want them answered.</summary>
-    private static string? Validate(World world, ModernFoundingSpec spec, out string name, out string abbr, out City? city,
+    private static string? Validate(World world, DateOnly date, ModernFoundingSpec spec, out string name, out string abbr, out City? city,
         out FoundingScale? scale, out List<WeightClass> mens, out List<WeightClass> womens)
     {
         name = (spec.Name ?? "").Trim();
@@ -273,6 +281,9 @@ public static class ModernFounding
         womens = womens.Where(wc => Era.AllowsDivision(world, wc, Sex.Female)).ToList();
 
         if (Unavailable(world) is { } no) return no;
+        // Only on the world's today: a past date would seed objectives already due (met for free) and date the news and
+        // the letter behind the world, and any other date would re-roll the founding's keyed sponsor and class streams.
+        if (PlayerFounding.DateRefusal(world, date) is { } notToday) return notToday;
         if (name.Length < 3) return "Give the promotion a name of at least three letters.";
         if (name.Length > 40) return "Keep the name to forty characters or fewer.";
         if (PlayerFounding.NameRefusal(world, name) is { } badName) return badName;

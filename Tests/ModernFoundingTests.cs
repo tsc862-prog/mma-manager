@@ -144,8 +144,11 @@ public class ModernFoundingTests
         Assert.Equal(dayOne.Staff.Count, mid.Staff.Count);
         Assert.Equal(dayOne.MediaDeals.Count, mid.MediaDeals.Count);
         Assert.Equal(dayOne.Objectives.Select(o => (o.Kind, o.Target)), mid.Objectives.Select(o => (o.Kind, o.Target)));
-        // The same following city by city (the one seeding path).
-        Assert.Equal(dayOne.PopularityByCity.Count, mid.PopularityByCity.Count);
+        // The same following city by city (the one seeding path): every city, every value.
+        Assert.NotEmpty(dayOne.PopularityByCity);
+        Assert.Equal(
+            dayOne.PopularityByCity.Select(kv => (start.Get(kv.Key)!.Name, kv.Value.Value)).OrderBy(x => x.Name, StringComparer.Ordinal).ThenBy(x => x.Value),
+            mid.PopularityByCity.Select(kv => (w.Get(kv.Key)!.Name, kv.Value.Value)).OrderBy(x => x.Name, StringComparer.Ordinal).ThenBy(x => x.Value));
     }
 
     // ---- after a stretch ----------------------------------------------------------------
@@ -330,5 +333,96 @@ public class ModernFoundingTests
         Assert.Null(ModernFounding.Found(origins, origins.CurrentDate, ospec, out var owhy));
         Assert.Contains("Origins", owhy);
         Assert.False(origins.HasPlayer);
+    }
+
+    // ---- only today ----------------------------------------------------------------------
+
+    [Fact]
+    public void Refuses_AnyDateButToday_InChoicesPreviewAndFound_AndChangesNothing()
+    {
+        var w = Observer(29);
+        var twin = Observer(29);
+        new WorldTick().AdvanceWeeks(w, 3);
+        new WorldTick().AdvanceWeeks(twin, 3);
+        var spec = Spec(w);
+        Assert.True(ModernFounding.Preview(w, w.CurrentDate, spec).CanFound);   // the spec itself is good today
+
+        foreach (var date in new[] { w.CurrentDate.AddDays(-14), w.CurrentDate.AddDays(-1), w.CurrentDate.AddDays(1), w.CurrentDate.AddDays(400) })
+        {
+            Assert.Null(ModernFounding.Found(w, date, spec, out var why));
+            Assert.Contains("only be founded today", why);
+            Assert.Equal(why, ModernFounding.Preview(w, date, spec).Refusal);
+            Assert.Equal(why, ModernFounding.Choices(w, date).Refusal);
+        }
+        Assert.False(w.HasPlayer);
+        Assert.Empty(w.Mail);
+        AssertSame(twin, w, "A refused off-day founding moved the world");
+
+        // The same spec on the day itself goes through.
+        FoundOk(w, spec);
+        Assert.True(w.HasPlayer);
+    }
+
+    [Fact]
+    public void Origins_RefusesAnyDateButToday_AndChangesNothing()
+    {
+        var w = new WorldBuilder().Build(WorldBuilder.Options.OriginsObserver(4));
+        var twin = new WorldBuilder().Build(WorldBuilder.Options.OriginsObserver(4));
+        var open = PlayerFounding.Choices(w, w.CurrentDate).Cities.First(c => c.Open);
+        var spec = new PlayerFoundingSpec("Harbour Lights Fighting", "HLF", open.Id);
+        foreach (var date in new[] { w.CurrentDate.AddDays(-7), w.CurrentDate.AddDays(7) })
+        {
+            Assert.Null(PlayerFounding.Found(w, date, spec, out var why));
+            Assert.Contains("only be founded today", why);
+            Assert.Equal(why, PlayerFounding.Choices(w, date).Refusal);
+        }
+        Assert.True(PlayerFounding.Choices(w, w.CurrentDate).CanFound);
+        AssertSame(twin, w, "A refused off-day Origins founding moved the world");
+        Assert.NotNull(PlayerFounding.Found(w, w.CurrentDate, spec, out var ok));
+        Assert.Null(ok);
+    }
+
+    // ---- the choice lists are the caller's to read, never to write -------------------------
+
+    [Fact]
+    public void ChoiceLists_AreCopies_ThatNoCastCanWriteThrough()
+    {
+        var w = Observer(30);
+        var niches = WorldEvents.StartupNiches.Select(n => n.Classes.ToArray()).ToList();
+        var defaults = WorldBuilder.FoundingSpec.DefaultDivisions.ToArray();
+        var womens = WorldBuilder.FounderWomensClasses.ToArray();
+        var before = ModernFounding.Preview(w, w.CurrentDate, Spec(w));
+        var choices = ModernFounding.Choices(w, w.CurrentDate);
+
+        var lists = new List<IReadOnlyList<WeightClass>> { ModernFounding.WomensDivisions, choices.WomensDivisions };
+        lists.AddRange(ModernFounding.Scales.Select(s => s.Divisions));
+        lists.AddRange(ModernFounding.Lanes.Select(l => l.Divisions));
+        lists.AddRange(choices.Scales.Select(s => s.Divisions));
+        lists.AddRange(choices.Lanes.Select(l => l.Divisions));
+        foreach (var list in lists)
+        {
+            Assert.IsNotType<WeightClass[]>(list);
+            var asList = Assert.IsAssignableFrom<IList<WeightClass>>(list);
+            Assert.True(asList.IsReadOnly);
+            Assert.Throws<NotSupportedException>(() => asList[0] = WeightClass.Heavyweight);
+            Assert.Throws<NotSupportedException>(() => asList.Add(WeightClass.Heavyweight));
+        }
+        foreach (var outer in new object[] { ModernFounding.Scales, ModernFounding.Lanes })
+        {
+            Assert.False(outer is Array);
+            Assert.True(((System.Collections.IList)outer).IsReadOnly);
+        }
+
+        // None of them is the AI's own array.
+        Assert.DoesNotContain(lists, l => ReferenceEquals(l, WorldBuilder.FoundingSpec.DefaultDivisions) || ReferenceEquals(l, WorldBuilder.FounderWomensClasses)
+            || WorldEvents.StartupNiches.Any(n => ReferenceEquals(l, n.Classes)));
+
+        // After every write was refused: the AI's lanes and day-one sets, and a later preview, are as they were.
+        Assert.Equal(niches, WorldEvents.StartupNiches.Select(n => n.Classes.ToArray()).ToList());
+        Assert.Equal(defaults, WorldBuilder.FoundingSpec.DefaultDivisions);
+        Assert.Equal(womens, WorldBuilder.FounderWomensClasses);
+        Assert.Equal(niches, ModernFounding.Lanes.Select(l => l.Divisions.ToArray()).ToList());
+        var after = ModernFounding.Preview(w, w.CurrentDate, Spec(w));
+        Assert.Equal(before.Divisions.Select(d => (d.WeightClass, d.Sex)), after.Divisions.Select(d => (d.WeightClass, d.Sex)));
     }
 }

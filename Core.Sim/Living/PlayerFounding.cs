@@ -217,6 +217,16 @@ public static class PlayerFounding
         return null;
     }
 
+    /// <summary>
+    /// Why a house cannot be founded on <paramref name="date"/> (null when it is the world's today). A house opens on the
+    /// day the world stands on: a past date would date its news, letters and objectives behind the world (a deadline
+    /// already gone is met for free), and trying other dates would re-roll the founding's keyed streams.
+    /// </summary>
+    internal static string? DateRefusal(World world, DateOnly date) =>
+        date == world.CurrentDate ? null
+        : $"A promotion can only be founded today, {world.CurrentDate.ToString("d MMMM yyyy", System.Globalization.CultureInfo.InvariantCulture)}, "
+          + $"not on {date.ToString("d MMMM yyyy", System.Globalization.CultureInfo.InvariantCulture)}.";
+
     /// <summary>What founding today would mean: cities (with honest reasons), rules (chosen or forced), bank, prestige, divisions.</summary>
     public static FoundingChoices Choices(World world, DateOnly date)
     {
@@ -246,7 +256,7 @@ public static class PlayerFounding
         notes.Add($"You open with {Bank} in the bank, no fighters signed and one free open tryout of local men to call when you are ready.");
 
         return new FoundingChoices(
-            Unavailable(world), cities, general.RoundsAndJudges, general.SingleRoundMinutes, general.Gloves, general.Enclosures,
+            Unavailable(world) ?? DateRefusal(world, date), cities, general.RoundsAndJudges, general.SingleRoundMinutes, general.Gloves, general.Enclosures,
             Bank, Prestige, lines, notes, general.UnifiedCode, centre);
     }
 
@@ -430,6 +440,7 @@ public static class PlayerFounding
         city = null;
         rules = null;
         if (Unavailable(world) is { } no) return no;
+        if (DateRefusal(world, date) is { } notToday) return notToday;
 
         if (name.Length < 3) return "Give the promotion a name of at least three letters.";
         if (name.Length > 40) return "Keep the name to forty characters or fewer.";
