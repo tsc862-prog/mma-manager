@@ -203,11 +203,11 @@ public sealed class MyRosterViewModel : ObservableObject
                 booked.TryAdd(fight.RedCorner, ev);
                 booked.TryAdd(fight.BlueCorner, ev);
             }
-        var champs = world.Titles.Values.Where(t => t.CurrentChampion is not null && t.Promotion == world.PlayerPromotion)
+        var champs = world.Titles.Values.Where(t => t.CurrentChampion is not null && PlayerHouse.Is(world, t.Promotion))
             .Select(t => t.CurrentChampion!.Value).ToHashSet();
 
         _all = world.Fighters.Values
-            .Where(f => f.Status != FighterStatus.Retired && f.Contract?.Promotion == world.PlayerPromotion)
+            .Where(f => f.Status != FighterStatus.Retired && PlayerHouse.Is(world, f.Contract?.Promotion))
             .Select(f =>
             {
                 int scout = FighterRow.Scouted(world, f);

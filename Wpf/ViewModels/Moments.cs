@@ -101,7 +101,7 @@ public sealed class TitleMoment : MomentViewModel
     public static IEnumerable<MomentViewModel> Find(World world, Event ev)
     {
         // Your belts only, and only from your card.
-        if (ev.Promotion != world.PlayerPromotion || ev.Status != EventStatus.Completed) yield break;
+        if (!PlayerHouse.Is(world, ev.Promotion) || ev.Status != EventStatus.Completed) yield break;
         var promo = world.Get(ev.Promotion);
         int mainIndex = ev.Card.Count - 1;
 
@@ -109,7 +109,7 @@ public sealed class TitleMoment : MomentViewModel
         {
             var fight = ev.Card[i];
             if (!fight.IsTitleFight || fight.OverturnedNc || fight.Title is not { } tid) continue;
-            if (world.Get(tid) is not { } title || title.Promotion != world.PlayerPromotion) continue;
+            if (world.Get(tid) is not { } title || !PlayerHouse.Is(world, title.Promotion)) continue;
             if (fight.Outcome is not { Winner: { } wid } outcome) continue;
 
             // A new reign opened tonight for tonight's winner: the belt changed hands.
@@ -316,7 +316,7 @@ public sealed class MomentsViewModel : ObservableObject
     /// <summary>The biggest moment a completed player card produced, or null (most nights).</summary>
     public static MomentViewModel? Pick(World world, Event ev)
     {
-        if (ev.Promotion != world.PlayerPromotion || ev.Status != EventStatus.Completed) return null;
+        if (!PlayerHouse.Is(world, ev.Promotion) || ev.Status != EventStatus.Completed) return null;
         var all = Sources.SelectMany(s => s(world, ev)).ToList();
         if (all.Count == 0) return null;
         // Stable: equal weights keep source order, then card order.

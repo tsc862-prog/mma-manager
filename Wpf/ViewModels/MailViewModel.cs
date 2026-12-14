@@ -396,7 +396,7 @@ public sealed class MailViewModel : ObservableObject
         }
         else if (about is not null && about.Contract is null
                  && MmaManager.Core.Sim.Contracts.OfferMarket.LiveFor(w, about.Id) is { Kind: RivalOfferKind.FreeAgent, State: RivalOfferState.LetGo } gone
-                 && gone.Holder == w.PlayerPromotion)
+                 && PlayerHouse.Is(w, gone.Holder))
             note = Lifers.Gendered(about, $"You let him go: {w.Get(gone.From)?.Abbreviation ?? "the rival"} signs him when the week turns.");
         else if (about is not null && PromiseLetter(m, about) is { } kind)
         {
@@ -405,7 +405,7 @@ public sealed class MailViewModel : ObservableObject
             // The promise this letter is about: the sim gives no id on a letter, so it is matched by
             // the promise's own words (Promises.What, which the sim writes into the subject / body)
             // among his promises that were open on the letter's date.
-            var mine = w.Promises.Where(p => p.Fighter == about.Id && p.Promotion == w.PlayerPromotion && p.Made <= m.Date
+            var mine = w.Promises.Where(p => p.Fighter == about.Id && PlayerHouse.Is(w, p.Promotion) && p.Made <= m.Date
                                              && (p.Resolved is not { } r || r >= m.Date))
                 .OrderByDescending(p => p.Made).ThenBy(p => p.Id).ToList();
             var letterPromise = mine.FirstOrDefault(p => m.Subject.Contains(Promises.What(w, p), StringComparison.Ordinal))
@@ -413,7 +413,7 @@ public sealed class MailViewModel : ObservableObject
             var shown = letterPromise is { Live: true }
                 ? DeskCalls.OpenPromises(w).FirstOrDefault(x => x.Status.Id == letterPromise.Id).Status
                 : null;
-            bool ours = about.Contract?.Promotion == w.PlayerPromotion;
+            bool ours = PlayerHouse.Is(w, about.Contract?.Promotion);
             if (kind is PromiseMail.Warning or PromiseMail.HoldUs && shown is not null)
             {
                 bool risk = shown.AtRisk;
@@ -438,7 +438,7 @@ public sealed class MailViewModel : ObservableObject
             {
                 // Settled (or the letter is about a promise already settled): say how it ended.
                 var last = letterPromise is { Live: false } ? letterPromise
-                    : w.Promises.Where(p => p.Fighter == about.Id && p.Promotion == w.PlayerPromotion && !p.Live)
+                    : w.Promises.Where(p => p.Fighter == about.Id && PlayerHouse.Is(w, p.Promotion) && !p.Live)
                         .OrderByDescending(p => p.Resolved).ThenByDescending(p => p.Id).FirstOrDefault();
                 note = kind switch
                 {
@@ -497,7 +497,7 @@ public sealed class MailViewModel : ObservableObject
         }
         else if (about is not null && NegotiateCommand is not null)
         {
-            bool ours = about.Contract?.Promotion == w.PlayerPromotion;
+            bool ours = PlayerHouse.Is(w, about.Contract?.Promotion);
             bool free = about.Contract is null && about.Status != FighterStatus.Retired;
             bool war = w.BiddingWars.Any(b => b.Fighter == about.Id);
             if (m.Category == MailCategory.ContractAlert && ours && about.Contract is { FightsRemaining: <= 1 })

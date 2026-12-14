@@ -20,7 +20,7 @@ public sealed class EventListRow
         var promo = w.Get(e.Promotion);
         Org = promo?.Abbreviation ?? "LOCAL";   // nobody's show — the club circuit
         OrgLogo = promo is null ? null : LogoFactory.ForPromotion(promo);
-        IsMine = e.Promotion == w.PlayerPromotion;
+        IsMine = PlayerHouse.Is(w, e.Promotion);
         IsScheduled = e.Status == EventStatus.Scheduled;
 
         var rated = e.Card.Where(f => f.Outcome is not null).ToList();
@@ -173,7 +173,7 @@ public sealed class EventsViewModel : ObservableObject
     {
         if (Events.FirstOrDefault(r => r.Id == eventId) is { } row) Selected = row;
         else if (_world?.Events.Values.FirstOrDefault(e => e.Id.Value == eventId) is { } ev
-                 && ev.Promotion != _world.PlayerPromotion && MineOnly)
+                 && !PlayerHouse.Is(_world, ev.Promotion) && MineOnly)
         {
             MineOnly = false;   // it's off the filtered list — widen and retry
             Selected = Events.FirstOrDefault(r => r.Id == eventId);
@@ -187,7 +187,7 @@ public sealed class EventsViewModel : ObservableObject
         if (_world is null) return;
 
         IEnumerable<Event> events = _world.Events.Values;
-        if (MineOnly) events = events.Where(e => e.Promotion == _world.PlayerPromotion);
+        if (MineOnly) events = events.Where(e => PlayerHouse.Is(_world, e.Promotion));
         foreach (var e in events.OrderByDescending(e => e.Date).ThenByDescending(e => e.Id.Value).Take(200))
             Events.Add(new EventListRow(e, _world));
 
