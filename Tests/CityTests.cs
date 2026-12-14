@@ -20,7 +20,7 @@ public class CityTests
             var cities = world.Cities.Values.Where(c => c.Region == region).ToList();
             Assert.Equal(7, cities.Count);
             Assert.True(cities.Max(c => c.Market) >= 72, $"{region} needs an anchor metro");
-            Assert.All(cities, c => Assert.Equal(3, world.Venues.Values.Count(v => v.City == c.Id)));   // hall, forum, arena
+            Assert.All(cities, c => Assert.Equal(3, world.Venues.Values.Count(v => v.City == c.Id && v.Capacity < Venues.StadiumFloor)));   // hall, forum, arena (a stadium may stand beside them)
         }
         Assert.Equal(49, world.Cities.Count);
     }

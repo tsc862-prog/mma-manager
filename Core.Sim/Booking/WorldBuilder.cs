@@ -436,6 +436,9 @@ public sealed class WorldBuilder
             RankingService.RecomputeAll(world, o.StartDate, o.RankingsDepth);
         }
 
+        // The stadium-scale rooms go in last of all: the past above was staged in the arenas, and no id moves.
+        Geography.WorldMap.AddStadiums(world);
+
         // The era BEFORE the player: the retired greats, their reigns at the head
         // of the belts they held. After HistoryBuilder on purpose — a man who last
         // fought fifteen years ago must not be given bouts in the recent window.

@@ -73,6 +73,26 @@ public static class WorldMap
         }
     }
 
+    /// <summary>
+    /// Add the stadium-scale rooms (<see cref="Venues.Stadiums"/>) to today's world, AFTER the history is built so the
+    /// back-dated cards keep the rooms they had and the ids of every other venue stay put. Rent is hash-derived, not
+    /// drawn: this takes nothing from any RNG stream.
+    /// </summary>
+    public static void AddStadiums(World world)
+    {
+        foreach (var (cityName, name, capacity) in Venues.Stadiums)
+        {
+            var city = world.Cities.Values.FirstOrDefault(c => c.Name == cityName);
+            if (city is null || world.Venues.Values.Any(v => v.Name == name)) continue;
+            var venue = new Venue
+            {
+                Id = world.NewVenueId(), Name = name, City = city.Id, Capacity = capacity,
+                Rent = new Money(capacity * (9m + Hash(name, 3, 2))),   // 7 to 11 a seat, as the halls
+            };
+            world.Venues[venue.Id] = venue;
+        }
+    }
+
     // A stable, seed-independent jitter in [-range, range] from a string key — used
     // to vary static geography (MMA interest) without touching the world RNG stream.
     private static int Hash(string key, int salt, int range)
@@ -109,9 +129,12 @@ public static class WorldMap
             .FirstOrDefault();
     }
 
-    /// <summary>The biggest house in town — where a tradition goes once a year.</summary>
+    /// <summary>
+    /// The biggest house in town — where a tradition goes once a year. The town's own halls only: a stadium-scale room
+    /// (<see cref="Venues.StadiumFloor"/>) is for the night a card's crowd fills it, never a tradition's default.
+    /// </summary>
     public static Venue? BiggestVenueIn(World world, CityId city) =>
-        world.Venues.Values.Where(v => v.City == city)
+        world.Venues.Values.Where(v => v.City == city && v.Capacity < Venues.StadiumFloor)
             .OrderByDescending(v => v.Capacity).ThenBy(v => v.Id.Value)
             .FirstOrDefault();
 

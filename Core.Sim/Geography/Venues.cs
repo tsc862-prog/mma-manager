@@ -27,6 +27,31 @@ public static class Venues
     public static string? LoreOf(string venueName) =>
         Lore.TryGetValue(venueName, out var line) ? line : null;
 
+    /// <summary>
+    /// The stadium-scale rooms, APPENDED after every city's three halls (<see cref="WorldMap.AddStadiums"/>): a few big
+    /// markets whose arenas top out near 21,000 seats while the biggest houses want 28,000 on an ordinary night.
+    /// Only a house whose card fills at least half of one will book it (<c>Booking.RoomFit</c>), and the annual
+    /// traditions keep to the town's arena (<c>WorldMap.BiggestVenueIn</c>). Append-only: row order feeds venue ids.
+    /// </summary>
+    public static readonly IReadOnlyList<(string City, string Name, int Capacity)> Stadiums = new[]
+    {
+        ("Las Vegas", "The Mojave Bowl", 32_000),
+        ("Los Angeles", "Coastline Stadium", 48_000),
+        ("New York", "Palisades Field", 52_000),
+        ("Mexico City", "Estadio Mexica", 64_000),
+        ("Sao Paulo", "Estádio do Tamanduateí", 50_000),
+        ("London", "Docklands Stadium", 55_000),
+        ("Paris", "Stade du Canal", 40_000),
+        ("Seoul", "Hangang Riverside Stadium", 36_000),
+        ("Shanghai", "Huangpu Stadium", 60_000),
+        ("Sydney", "Harbourside Stadium", 45_000),
+        ("Johannesburg", "The Gold Reef Stadium", 42_000),
+        ("Istanbul", "Seven Hills Stadium", 38_000),
+    };
+
+    /// <summary>Seats from which a room is a stadium, not one of a town's three traditional halls.</summary>
+    public const int StadiumFloor = 25_000;
+
     private static readonly Dictionary<string, string> Lore =
         new(StringComparer.Ordinal)
         {
@@ -44,6 +69,19 @@ public static class Venues
             ["O Barracão"] = "Rio's small room: a tin-roofed shed where the rain on the roof is the second announcer.",
             ["Källaren"] = "A vaulted cellar in Stockholm where the ferry crowds queue down the stairs, with a ceiling low enough that heavyweights stoop to come in.",
             ["Soi Nine Stadium"] = "A walled stadium behind a Bangkok market where the ring is rebuilt for each festival and the best seats are the ones nearest the music.",
+            // The stadium rooms: appended after the arenas, one for the fight towns whose biggest houses outgrew them.
+            ["The Mojave Bowl"] = "A sunken bowl in the desert outside Las Vegas, floodlit like a landing strip. The crowd arrives by shuttle and the walk in is half the show.",
+            ["Coastline Stadium"] = "Los Angeles' open-air giant, where the sun is still on the ring at the walkout and the marine layer rolls in before the main event.",
+            ["Palisades Field"] = "A riverside stadium across the water from Manhattan, built for football and happiest when a title is on the line. The skyline is the best seat in it.",
+            ["Estadio Mexica"] = "Mexico City's concrete colossus, loud enough that the ring announcer hands the microphone to the crowd and waits.",
+            ["Estádio do Tamanduateí"] = "São Paulo's river-valley stadium, a bowl of tiered concrete that fills from the top down and sings from the first bell.",
+            ["Docklands Stadium"] = "A steel-and-glass stadium on the old London docks. The roof closes for the big nights and the noise has nowhere to go.",
+            ["Stade du Canal"] = "A stadium on Paris's northern canal, built for a continental final and kept busy since. Even with the roof open it holds the noise.",
+            ["Hangang Riverside Stadium"] = "Seoul's riverside bowl, where the fan clubs arrive in matching colours and the chanting is choreographed down to the bar.",
+            ["Huangpu Stadium"] = "A Shanghai stadium on the river bend, the biggest room the sport has been offered in Asia. The lights are the first thing a visitor sees from the water.",
+            ["Harbourside Stadium"] = "A Sydney stadium that looks out on the water. The southerly buster is the one opponent nobody has ever solved.",
+            ["The Gold Reef Stadium"] = "A Johannesburg stadium that sits on the old mine dumps, with the thin air and the roar the Highveld is known for.",
+            ["Seven Hills Stadium"] = "Istanbul's stadium on the ridge, a bowl that rings the ring with flags. The pre-fight drums start an hour before the doors do.",
         };
 
     private static readonly Dictionary<string, (string, string, string)> Named =
