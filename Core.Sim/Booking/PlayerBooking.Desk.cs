@@ -807,7 +807,7 @@ public sealed partial class PlayerBooking
                     $"{venue.Name} holds {venue.Capacity:N0}; about {demand - venue.Capacity:N0} more want in. A bigger room would sell them."));
             else if (attendance < venue.Capacity / 2)
                 risks.Add(new(BookingRiskKind.RoomTooBig,
-                    $"{venue.Name} will be about {100 - attendance * 100 / Math.Max(1, venue.Capacity)}% empty ({attendance:N0} of {venue.Capacity:N0}); the rent is {Financials.RentOf(world, venue)} either way."));
+                    $"{venue.Name} will be about {100 - attendance * 100 / Math.Max(1, venue.Capacity)}% empty ({attendance:N0} of {venue.Capacity:N0}); the {(Financials.IsStadium(venue) ? "hire, build-out included," : "rent")} is {Financials.RentOf(world, venue)} either way."));
         }
 
         if (padding.WouldPad)

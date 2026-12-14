@@ -30,8 +30,9 @@ public static class Venues
     /// <summary>
     /// The stadium-scale rooms, APPENDED after every city's three halls (<see cref="WorldMap.AddStadiums"/>): a few big
     /// markets whose arenas top out near 21,000 seats while the biggest houses want 28,000 on an ordinary night.
-    /// Only a house whose card fills at least half of one will book it (<c>Booking.RoomFit</c>), and the annual
-    /// traditions keep to the town's arena (<c>WorldMap.BiggestVenueIn</c>). Append-only: row order feeds venue ids.
+    /// A stadium is an occasion's room: an AI house books one only for a pay-per-view-tier night its crowd fills at least
+    /// half of (<c>Booking.RoomFit</c>: its flagship, from the town's arena (<c>WorldMap.BiggestVenueIn</c>), and its
+    /// superfights), and it is hired like one (<c>Booking.Financials.StadiumBuildOut</c>). Append-only: row order feeds venue ids.
     /// </summary>
     public static readonly IReadOnlyList<(string City, string Name, int Capacity)> Stadiums = new[]
     {

@@ -43,19 +43,19 @@ public class RoomFitTests
     }
 
     [Fact]
-    public void A25kDraw_TakesThe25kRoom_NotThe12kRoom()
+    public void A25kDraw_TakesThe24kRoom_NotThe12kRoom()
     {
         var w = Build(4);
         var afc = House(w, "AFC");
         var city = afc.HomeCity!.Value;
         var small = Room(w, city, 12_000);
-        var big = Room(w, city, 25_000);
+        var big = Room(w, city, 24_000);   // (25,000 seats is a stadium, an occasion's room: StadiumVenueTests)
         var ev = Card(w, afc);
 
         Assert.Same(big, RoomFit.Choose(w, ev, new[] { small, big }, 25_000));
         Assert.Same(big, RoomFit.Choose(w, ev, new[] { big, small }, 26_800));   // more than either holds: the bigger one
         // The big room pays: its extra 13,000 seats are worth more than its extra rent.
-        Assert.True(Financials.DoorNet(w, ev, big, 25_000) > Financials.DoorNet(w, ev, small, 25_000));
+        Assert.True(Financials.DoorNet(w, ev, big, 25_000) > Financials.DoorNet(w, ev, small, 25_000));   // (its extra 12,000)
     }
 
     [Fact]
