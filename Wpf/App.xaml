@@ -3170,5 +3170,119 @@
             </StackPanel>
         </DataTemplate>
 
+        <!-- Founding in today's world (ModernFoundingViewModel): the sim's refusal under the field it concerns
+             (collapsed when empty), the city rows, the three sizes as picked cards, a division's market. -->
+        <Style x:Key="Text.FieldRefusal" TargetType="TextBlock" BasedOn="{StaticResource Text.Note}">
+            <Setter Property="Foreground" Value="{StaticResource ToneWarn}" />
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Margin" Value="0,3,0,0" />
+            <Style.Triggers>
+                <Trigger Property="Text" Value=""><Setter Property="Visibility" Value="Collapsed" /></Trigger>
+            </Style.Triggers>
+        </Style>
+        <DataTemplate x:Key="ModernFoundingCityTemplate">
+            <StackPanel Margin="2,4">
+                <DockPanel>
+                    <Border x:Name="tag" DockPanel.Dock="Right" Background="{StaticResource ToneWarnDim}" CornerRadius="{StaticResource Radius.Pill}" Padding="7,0"
+                            VerticalAlignment="Center" Margin="8,0,0,0">
+                        <TextBlock Text="{Binding Tag}" FontSize="9" FontWeight="Bold" Foreground="{StaticResource Gold}" />
+                    </Border>
+                    <TextBlock Text="{Binding Name}" FontWeight="SemiBold" FontSize="13" TextTrimming="CharacterEllipsis" />
+                </DockPanel>
+                <StackPanel>
+                    <TextBlock Text="{Binding Line}" Style="{StaticResource Text.Caption}" FontSize="11.5" />
+                    <TextBlock x:Name="homes" Text="{Binding HomeLine}" Style="{StaticResource Text.Caption}" FontSize="11" Foreground="{StaticResource TextSoft}"
+                               TextTrimming="CharacterEllipsis" ToolTip="{Binding HomeLine}" />
+                </StackPanel>
+            </StackPanel>
+            <DataTemplate.Triggers>
+                <DataTrigger Binding="{Binding HasTag}" Value="False"><Setter TargetName="tag" Property="Visibility" Value="Collapsed" /></DataTrigger>
+                <DataTrigger Binding="{Binding HasHomes}" Value="False"><Setter TargetName="homes" Property="Visibility" Value="Collapsed" /></DataTrigger>
+            </DataTemplate.Triggers>
+        </DataTemplate>
+        <Style x:Key="FoundScaleList" TargetType="ListBox">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Disabled" />
+            <Setter Property="ScrollViewer.VerticalScrollBarVisibility" Value="Disabled" />
+            <Setter Property="ItemsPanel">
+                <Setter.Value>
+                    <ItemsPanelTemplate><UniformGrid Rows="1" /></ItemsPanelTemplate>
+                </Setter.Value>
+            </Setter>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ListBox"><ItemsPresenter /></ControlTemplate>
+                </Setter.Value>
+            </Setter>
+            <Setter Property="ItemTemplate">
+                <Setter.Value>
+                    <DataTemplate>
+                        <StackPanel>
+                            <TextBlock Text="{Binding Name}" Style="{StaticResource Text.Heading}" FontSize="14" />
+                            <TextBlock Text="{Binding Bank}" Style="{StaticResource Text.Display}" FontSize="22" Foreground="{StaticResource Gold}" Margin="0,2,0,0" />
+                            <TextBlock Text="{Binding Standing}" Style="{StaticResource Text.Caption}" FontSize="11.5" TextWrapping="Wrap" TextTrimming="None" />
+                            <TextBlock Text="{Binding Blurb}" Style="{StaticResource Text.Secondary}" FontSize="12" LineHeight="17" Margin="0,6,0,0" />
+                            <TextBlock Text="{Binding Divisions}" Style="{StaticResource Text.Caption}" FontSize="11" Margin="0,6,0,0" TextWrapping="Wrap" />
+                        </StackPanel>
+                    </DataTemplate>
+                </Setter.Value>
+            </Setter>
+            <Setter Property="ItemContainerStyle">
+                <Setter.Value>
+                    <Style TargetType="ListBoxItem">
+                        <Setter Property="Foreground" Value="{StaticResource TextSoft}" />
+                        <Setter Property="Cursor" Value="Hand" />
+                        <Setter Property="Template">
+                            <Setter.Value>
+                                <ControlTemplate TargetType="ListBoxItem">
+                                    <Border x:Name="b" Background="{StaticResource Track}" BorderBrush="{StaticResource PanelEdge}" BorderThickness="1.5"
+                                            CornerRadius="{StaticResource Radius.Card}" Padding="12,10" Margin="0,0,8,0">
+                                        <ContentPresenter />
+                                    </Border>
+                                    <ControlTemplate.Triggers>
+                                        <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="b" Property="BorderBrush" Value="{StaticResource TextSecondary}" /></Trigger>
+                                        <Trigger Property="IsSelected" Value="True">
+                                            <Setter TargetName="b" Property="Background" Value="#2A2414" />
+                                            <Setter TargetName="b" Property="BorderBrush" Value="{StaticResource Gold}" />
+                                        </Trigger>
+                                    </ControlTemplate.Triggers>
+                                </ControlTemplate>
+                            </Setter.Value>
+                        </Setter>
+                    </Style>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <DataTemplate x:Key="FoundingMarketTemplate">
+            <StackPanel Margin="0,0,0,12">
+                <DockPanel>
+                    <TextBlock x:Name="count" DockPanel.Dock="Right" Text="{Binding Count}" Style="{StaticResource Text.Caption}" FontSize="11.5" VerticalAlignment="Bottom" />
+                    <TextBlock Text="{Binding Title}" Style="{StaticResource Text.Heading}" FontSize="13" />
+                </DockPanel>
+                <ItemsControl ItemsSource="{Binding Faces}" Focusable="False" Margin="0,5,0,0">
+                    <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate><StackPanel Orientation="Horizontal" /></ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <StackPanel Width="62" ToolTip="{Binding Tip}">
+                                <Border Width="44" Height="44" CornerRadius="22" ClipToBounds="True" Background="{StaticResource SurfaceSunken}"
+                                        BorderBrush="{StaticResource PanelEdge}" BorderThickness="1" HorizontalAlignment="Center">
+                                    <Image Source="{Binding Face.Image}" Stretch="UniformToFill" VerticalAlignment="Top" RenderOptions.BitmapScalingMode="HighQuality" />
+                                </Border>
+                                <controls:RatingBadge Value="{Binding Read}" HorizontalAlignment="Center" Margin="0,-8,0,0" />
+                            </StackPanel>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+                <TextBlock Text="{Binding Best}" Style="{StaticResource Text.Caption}" FontSize="11" Margin="0,3,0,0" TextTrimming="CharacterEllipsis" />
+            </StackPanel>
+            <DataTemplate.Triggers>
+                <DataTrigger Binding="{Binding Thin}" Value="True"><Setter TargetName="count" Property="Foreground" Value="{StaticResource ToneWarn}" /></DataTrigger>
+            </DataTemplate.Triggers>
+        </DataTemplate>
+
     </Application.Resources>
 </Application>
