@@ -38,7 +38,10 @@ public class PersonaStampTests
     // banks and prestige differ inside twelve weeks and the Modern pin moves whole. The Origins world is identical.)
     // (Re-pinned on world/fame-travel: a televised main card and a belt now make a man heard of where the house is known,
     // so today's draws, gates and banks differ inside twelve weeks and the Modern pin moves whole. The Origins world is identical.)
-    private const string ModernNoCatalog12Weeks = "B8C614EE0AD13B05";
+    // (Re-pinned on world/stars-main-card: an AI card now runs its best-known names on the main card (Booking.RunningOrder),
+    // so popularity gains and the fight-week rolls that walk the card in order differ inside twelve weeks and the Modern pin
+    // moves whole. The Origins world is identical.)
+    private const string ModernNoCatalog12Weeks = "4F01C0C93DF876DA";
     private const string OriginsNoCatalog12Weeks = "5AF296CA832E8562";
 
     // Who exists, how famous, how they did, where they are, plus every house's bank and the size of the record.
