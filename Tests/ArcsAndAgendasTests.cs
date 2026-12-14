@@ -451,7 +451,10 @@ public class ArcsAndAgendasTests
             Assert.StartsWith("\u201C", v.Body);
             Assert.DoesNotContain("{", v.Body);
             Assert.DoesNotContain("\"", v.Body);   // no nickname quotes inside the quoted line
-            if (v.Date > w.CurrentDate.AddDays(-84))   // (an older source may have left the capped feed already)
+            // (an older source may have left the capped feed already: check only lines whose whole week is still in it.
+            // A fixed 84 days stopped holding when the feed got busier: on world/stars-main-card the 1,000 items of seed 21
+            // span 77 days, and the line it tripped on was the oldest item left, its source trimmed.)
+            if (v.Date > w.News[0].Date.AddDays(7))
             Assert.True(w.News.Any(n => n.Date <= v.Date && n.Date > v.Date.AddDays(-7) && n.AboutFighter == v.AboutFighter
                                          && (n.Category == NewsCategory.Signing || n.Category == NewsCategory.TitleChange || n.Category == NewsCategory.Retirement)), $"no source item for the owner line on {v.Date}");
         }

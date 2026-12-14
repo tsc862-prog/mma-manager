@@ -142,7 +142,7 @@ public static class ForwardCalendar
         var matchmaker = new Matchmaker();
         var events = new EventService();
         Announce(world, world.CurrentDate, matchmaker, events, postNews: false, startAfterToday: true);
-        FillUndercards(world, world.CurrentDate, matchmaker);
+        FillUndercards(world, world.CurrentDate, matchmaker, postNews: false);
     }
 
     private static void Announce(World world, DateOnly today, Matchmaker matchmaker, EventService events,
@@ -535,7 +535,7 @@ public static class ForwardCalendar
     /// on the night and isn't committed anywhere else. Re-run each week inside
     /// the window, so a bout lost to a withdrawal gets its slot refilled.
     /// </summary>
-    private static void FillUndercards(World world, DateOnly today, Matchmaker matchmaker)
+    private static void FillUndercards(World world, DateOnly today, Matchmaker matchmaker, bool postNews = true)
     {
         var committed = Unbookable(world);
         foreach (var ev in world.Events.Values
@@ -594,7 +594,8 @@ public static class ForwardCalendar
                      .ToList())
         {
             RunningOrder.Arrange(world, ev);
-            HeadlineForTheNetwork(world, ev, newsOn: today);
+            // Day one posts nothing (SeedOpening): the prologue reports the opening calendar, oldest first.
+            HeadlineForTheNetwork(world, ev, newsOn: postNews ? today : null);
         }
     }
 
