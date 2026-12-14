@@ -613,7 +613,11 @@ public static class ForwardCalendar
     /// Only bouts already inside the broadcast window
     /// (<see cref="Finance.MediaService.BroadcastWindow"/>) move, and only up: a main event that answers the clause as
     /// well as any of them stays, and nobody is added, held or moved between cards. A belt that drops to the co-main is
-    /// still on the line (the networks' title clause reads the whole card). Left alone: the player's cards, a
+    /// still on the line (the networks' title clause reads the whole card). A title main event only ever gives the top
+    /// to another title fight (the bigger belt over the lesser), never to a non-title bout, however big the name: a
+    /// belt main under the clause simply runs under it, and the card takes the network's ordinary strike for a
+    /// headliner below the bar (MediaService's per-card audit: reduced rights, one strike), exactly as a card with no
+    /// bigger name on its main card does. Left alone: the player's cards, a
     /// champion-vs-champion superfight, a main event an authored booking names, the 1993 world. Before this the
     /// matchmaker never looked at the clause and 81% of the flagship's media strikes were a headliner under it (longsim,
     /// 40 seeds). On a card already announced (<paramref name="newsOn"/> set: the weekly pass, a replaced main event; not the
@@ -635,7 +639,7 @@ public static class ForwardCalendar
                                       world.Get(f.BlueCorner)?.Intangibles.Popularity.Value ?? 0);
         var best = ev.Card.Skip(ev.Card.Count - window).Take(window - 1)
             .Select(f => (F: f, Star: Matchmaker.StarTier(world, bar, f.RedCorner, f.BlueCorner)))
-            .Where(x => x.Star > now)
+            .Where(x => x.Star > now && (x.F.IsTitleFight || !main.IsTitleFight))   // a belt main yields only to a belt
             .OrderByDescending(x => x.Star).ThenByDescending(x => x.F.IsTitleFight).ThenByDescending(x => Draw(x.F))
             .ThenBy(x => x.F.Id.Value)
             .Select(x => x.F).FirstOrDefault();
