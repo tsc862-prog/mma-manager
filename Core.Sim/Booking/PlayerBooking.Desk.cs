@@ -805,12 +805,23 @@ public sealed partial class PlayerBooking
 
         if (venue is not null && ev.Card.Count > 0)
         {
+            bool tooBig = false;
             if (demand > venue.Capacity * 115 / 100)
                 risks.Add(new(BookingRiskKind.RoomTooSmall,
                     $"{venue.Name} holds {venue.Capacity:N0}; about {demand - venue.Capacity:N0} more want in. A bigger room would sell them."));
+            else if (attendance < venue.Capacity / 2)
+            {
+                tooBig = true;
+                risks.Add(new(BookingRiskKind.RoomTooBig,
+                    $"{venue.Name} will be about {100 - attendance * 100 / Math.Max(1, venue.Capacity)}% empty ({attendance:N0} of {venue.Capacity:N0}); the {(Financials.IsStadium(venue) ? "hire, build-out included," : "rent")} is {Financials.RentOf(world, venue)} either way."));
+            }
+
             // A stadium in town is never the default (FittedRoom): say when one would net more on this crowd, priced
             // as the box office prices the night (hire with the build-out, the stadium's staging). The best one only.
-            if (!Financials.IsStadium(venue))
+            // Never beside a too-big warning: a crowd under half a hall cannot fill half a stadium either (the largest
+            // hall is about 21,000 seats, the floor for a stadium 25,000); the guard keeps the two lines exclusive
+            // whatever the atlas holds.
+            if (!tooBig && !Financials.IsStadium(venue))
             {
                 decimal here = Financials.DoorNet(world, ev, venue, demand);
                 var better = world.Venues.Values
@@ -824,9 +835,6 @@ public sealed partial class PlayerBooking
                         $"{stadium.Name} ({stadium.Capacity:N0} seats) stands in town: on this crowd it would net about "
                         + $"{new Money(Math.Round(better.Gain / 1_000m) * 1_000m)} more at the door than {venue.Name}, its {Financials.RentOf(world, stadium)} hire and build-out included."));
             }
-            else if (attendance < venue.Capacity / 2)
-                risks.Add(new(BookingRiskKind.RoomTooBig,
-                    $"{venue.Name} will be about {100 - attendance * 100 / Math.Max(1, venue.Capacity)}% empty ({attendance:N0} of {venue.Capacity:N0}); the {(Financials.IsStadium(venue) ? "hire, build-out included," : "rent")} is {Financials.RentOf(world, venue)} either way."));
         }
 
         if (padding.WouldPad)

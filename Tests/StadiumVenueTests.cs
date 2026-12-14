@@ -301,6 +301,40 @@ public class StadiumVenueTests
     }
 
     [Fact]
+    public void AHalfEmptyRoom_IsFlaggedTooBig_HallOrStadium_AndOnlyTheStadiumNamesTheBuildOut()
+    {
+        // The player's AFC card with nobodies on top, moved to rooms its crowd cannot fill to half: an ordinary arena
+        // (the warning every room had before stadiums) and a stadium (whose warning names the build-out).
+        var w = Build(5);
+        var booking = new PlayerBooking();
+        var mine = w.Get(w.PlayerPromotion)!;
+        foreach (var f in w.RosterOf(mine.Id)) f.Intangibles.Popularity = 0;
+        var ev = booking.CreateEvent(w, w.CurrentDate.AddDays(45));
+        foreach (var pair in ReadyPairs(w, mine, ev, 3))
+            Assert.True(booking.AddBout(w, ev, pair.Red, pair.Blue, 3, false, out var err), err);
+
+        Venue HalfEmpty(bool stadium) => w.Venues.Values
+            .Where(v => Financials.IsStadium(v) == stadium && OrgReach.CanBookIn(w, mine, v.City)
+                        && (stadium || v.Id == HallIn(w, v.City).Id)
+                        && Financials.DemandAt(w, ev, v) < v.Capacity / 2)
+            .OrderBy(v => v.Id.Value).First();
+
+        var arena = HalfEmpty(stadium: false);
+        Assert.True(booking.SetVenue(w, ev, arena.Id, out var why), why);
+        var risks = booking.Project(w, ev).Risks;
+        var tooBig = Assert.Single(risks, r => r.Kind == BookingRiskKind.RoomTooBig);
+        Assert.StartsWith(arena.Name, tooBig.Text);
+        Assert.Contains("the rent is", tooBig.Text);
+        Assert.DoesNotContain(risks, r => r.Kind == BookingRiskKind.RoomTooSmall);   // no stadium note beside it
+
+        var bowl = HalfEmpty(stadium: true);
+        Assert.True(booking.SetVenue(w, ev, bowl.Id, out why), why);
+        tooBig = Assert.Single(booking.Project(w, ev).Risks, r => r.Kind == BookingRiskKind.RoomTooBig);
+        Assert.StartsWith(bowl.Name, tooBig.Text);
+        Assert.Contains("hire, build-out included,", tooBig.Text);
+    }
+
+    [Fact]
     public void AnAiFlagship_IsAnnouncedInItsTownsStadium_AndMovesOnTheNightWithTheNews()
     {
         // An all-AI world ticked to the AFC's July flagship, announced two months out, with the house's men at full
