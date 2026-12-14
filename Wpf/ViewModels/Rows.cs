@@ -261,9 +261,9 @@ public sealed class FighterRow
         Progress = p.Progress,
         AtRisk = p.AtRisk,
         // His deal fought out: he can't be booked until he re-signs, so the way forward is the table.
-        CanBook = p.AtRisk && p.Promotion == _w.PlayerPromotion && _f.Contract?.Promotion == _w.PlayerPromotion && !DeskCalls.FoughtOut(_w, _f),
-        CanTalk = p.AtRisk && p.Promotion == _w.PlayerPromotion && _f.Contract?.Promotion == _w.PlayerPromotion && DeskCalls.FoughtOut(_w, _f),
-        Why = p.Promotion == _w.PlayerPromotion && _f.Contract?.Promotion == _w.PlayerPromotion && DeskCalls.FoughtOut(_w, _f) ? DeskCalls.FoughtOutLine(_f) : "",
+        CanBook = p.AtRisk && PlayerHouse.Is(_w, p.Promotion) && PlayerHouse.Is(_w, _f.Contract?.Promotion) && !DeskCalls.FoughtOut(_w, _f),
+        CanTalk = p.AtRisk && PlayerHouse.Is(_w, p.Promotion) && PlayerHouse.Is(_w, _f.Contract?.Promotion) && DeskCalls.FoughtOut(_w, _f),
+        Why = PlayerHouse.Is(_w, p.Promotion) && PlayerHouse.Is(_w, _f.Contract?.Promotion) && DeskCalls.FoughtOut(_w, _f) ? DeskCalls.FoughtOutLine(_f) : "",
         BookText = _f.Sex == Sex.Female ? "Book her ▸" : "Book him ▸",
         IsWoman = _f.Sex == Sex.Female,
         Tone = p.AtRisk ? CardTone.Bad : CardTone.Neutral,
@@ -484,7 +484,7 @@ public sealed class FighterRow
             if (_fights.TryGetValue(id, out var pair) && pair.Fight.Outcome is { } o
                 && pair.Event.Date >= _w.StartDate)   // pre-save bouts are record, not tape — the fog holds on day one
                 bouts.Add(BoutObservation.FromOutcome(_f.Id, o, pair.Fight.ScheduledRounds));
-        bool mine = _f.Contract is { } c && c.Promotion == _w.PlayerPromotion;
+        bool mine = _f.Contract is { } c && PlayerHouse.Is(_w, c.Promotion);
         // Your scouts + the camp grapevine: your fighters' campmates get seen daily
         // by people you talk to, and a sponsored camp's room is yours to watch.
         double scouting = MmaManager.Core.Sim.Org.StaffService.ScoutingBonus(_w.Get(_w.PlayerPromotion))

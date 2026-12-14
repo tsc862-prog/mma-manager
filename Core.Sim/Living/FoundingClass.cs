@@ -38,16 +38,25 @@ public static class FoundingClass
     public const int LocalTries = 4;
 
     /// <summary>Generate the class for <paramref name="promo"/>'s planned divisions and add it to the world as free agents.</summary>
-    public static List<Fighter> Generate(World world, Promotion promo, Region home, IReadOnlyList<WeightClass> classes, DateOnly date)
+    /// <remarks>
+    /// <paramref name="womensClasses"/> (the player's house founded mid-game, <see cref="ModernFounding"/>): women's
+    /// divisions too, generated after every men's slot on the same stream, so a class without them draws exactly
+    /// what it always did. <paramref name="metro"/>: the founding city the class mostly comes from (default, and
+    /// always for an AI startup, the home region's fight capital).
+    /// </remarks>
+    public static List<Fighter> Generate(World world, Promotion promo, Region home, IReadOnlyList<WeightClass> classes, DateOnly date,
+        IReadOnlyList<WeightClass>? womensClasses = null, City? metro = null)
     {
         var rng = new SimRandom(SimRandom.Mix(world.RngSeed,
             (ulong)promo.Id.Value * 0x9E37_79B9UL ^ (ulong)date.DayNumber ^ Salt));
         var gen = FighterGenerator.ForWorld(world);
-        var anchor = Geography.WorldMap.AnchorCity(world, home);
+        var anchor = metro ?? Geography.WorldMap.AnchorCity(world, home);
         var made = new List<Fighter>();
         var names = Generation.NameRegistry.Build(world);   // one set for the class
 
-        foreach (var wc in classes)
+        var slots = classes.Select(wc => (Class: wc, Sex: Sex.Male))
+            .Concat((womensClasses ?? Array.Empty<WeightClass>()).Select(wc => (Class: wc, Sex: Sex.Female)));
+        foreach (var (wc, sex) in slots)
         {
             for (int i = 0; i < PerDivision; i++)
             {
@@ -55,7 +64,7 @@ public static class FoundingClass
                 var options = new GenOptions
                 {
                     WeightClass = wc,
-                    Sex = Sex.Male,
+                    Sex = sex,
                     Nationality = home,
                     Age = rng.Range(18, 23),
                     Overall = talent ? rng.Range(48, 58) : rng.GaussianInt(38, 6, 26, 50),

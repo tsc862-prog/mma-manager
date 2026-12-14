@@ -246,7 +246,7 @@ public sealed class ContractsViewModel : ObservableObject
     public bool OpenTalksWith(FighterId id)
     {
         if (_world?.Get(id) is not { Status: not FighterStatus.Retired } f) return false;
-        bool own = f.Contract?.Promotion == _world.PlayerPromotion;
+        bool own = PlayerHouse.Is(_world, f.Contract?.Promotion);
         if (!own && f.Contract is not null) return false;   // under contract elsewhere
         Target(id, own);
         return true;

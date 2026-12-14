@@ -228,8 +228,10 @@
                     <!-- Watching from ringside: longer skips, each stopping early on the sport's big moments -->
                     <StackPanel Orientation="Horizontal" Visibility="{Binding IsObserving, Converter={StaticResource BoolToVis}}">
                         <Button Content="3 Months" Command="{Binding AdvanceQuarterCommand}" Margin="6,0,0,0"
-                                ToolTip="Thirteen weeks; stops early if a chapter turns or a house opens or folds" />
+                                ToolTip="{Binding QuarterTip}" />
+                        <!-- (Origins only: today's sport has no chapters) -->
                         <Button Content="Next Chapter ▸" Command="{Binding AdvanceChapterCommand}" Margin="6,0,0,0" FontWeight="SemiBold"
+                                Visibility="{Binding IsWatchingOrigins, Converter={StaticResource BoolToVis}}"
                                 ToolTip="Run until the story turns its next chapter (or a house opens or folds; at most five years)">
                             <Button.Style>
                                 <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">

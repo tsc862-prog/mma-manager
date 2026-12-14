@@ -12,6 +12,9 @@ namespace MmaManager.Wpf.ViewModels;
 /// each stopping early on the sport's big moments and saying why), founding a promotion through
 /// <see cref="PlayerFounding"/>, and the walk to its one free open tryout and its first night. The tick itself is
 /// the sim's, unchanged (<see cref="WorldTick.AdvanceWeeksStoppingForPlayer"/>, a week at a time).
+/// Today's world can be watched too (<c>WorldBuilder.Options.ModernObserver</c>): the same clock (week, month, three
+/// months; no chapters), stopping early when a house opens, folds or is bought, and saying which belts changed hands.
+/// There is no founding there: <see cref="PlayerFounding"/> founds mid-game in Origins only.
 /// </summary>
 public sealed partial class MainViewModel
 {
@@ -21,13 +24,26 @@ public sealed partial class MainViewModel
     /// <summary>The player has no promotion: the world is watched from ringside.</summary>
     public bool IsObserving => _world is { HasPlayer: false };
 
+    /// <summary>Watching the young sport (Origins): the story's chapters, and a house of his own to found when he likes.</summary>
+    public bool IsWatchingOrigins => _world is { HasPlayer: false, Mode: WorldMode.Origins };
+
+    /// <summary>Watching today's sport: no chapters, and no founding (the sim founds today's houses at the start screen only).</summary>
+    public bool IsWatchingToday => _world is { HasPlayer: false } w && w.Mode != WorldMode.Origins;
+
+    /// <summary>What a three-month skip stops early for, in words (the taskbar's tooltip).</summary>
+    public string QuarterTip => IsWatchingToday
+        ? "Thirteen weeks; stops early if a house opens, folds or is bought"
+        : "Thirteen weeks; stops early if a chapter turns or a house opens or folds";
+
     /// <summary>Whose read the scout number on a profile is: his scouts', or (watching) the public one.</summary>
     public string ScoutTip => IsObserving
-        ? "The public read: what the sport can see of him from his record and his fights. Nobody scouts for you yet."
+        ? "The public read: what the sport can see of him from his record and his fights. Nobody scouts for you" + (IsWatchingToday ? "." : " yet.")
         : "Your scouts' read — the truth may differ until they're proven";
 
     /// <summary>What the player is told when something needs a house he doesn't have.</summary>
-    internal const string NoHouseLine = "You don't run a promotion yet: found one from Ringside to sign or book fighters.";
+    internal string NoHouseLine => IsWatchingToday
+        ? "You are watching this career from ringside: there is no promotion of yours to sign or book for."
+        : "You don't run a promotion yet: found one from Ringside to sign or book fighters.";
 
     /// <summary>Ringside: the observer's home.</summary>
     public RingsideViewModel Ringside { get; } = new();
@@ -51,11 +67,14 @@ public sealed partial class MainViewModel
     private void WireRingside()
     {
         AdvanceQuarterCommand = new RelayCommand(() => AdvanceWatching(13, toChapter: false), () => IsObserving && !IsSkipping);
-        AdvanceChapterCommand = new RelayCommand(() => AdvanceWatching(ChapterSkipWeeks, toChapter: true), () => IsObserving && !IsSkipping);
-        FoundPromotionCommand = new RelayCommand(FoundPromotion, () => IsObserving && !IsSkipping);
+        AdvanceChapterCommand = new RelayCommand(() => AdvanceWatching(ChapterSkipWeeks, toChapter: true), () => IsWatchingOrigins && !IsSkipping);
+        FoundPromotionCommand = new RelayCommand(FoundPromotion, () => IsWatchingOrigins && !IsSkipping);
         StopSkipCommand = new RelayCommand(() => _stopSkip = true, () => IsSkipping);
         Ringside.FoundCommand = FoundPromotionCommand;
-        Ringside.OpenStoryCommand = new RelayCommand(() => Desktop.Open("story"));
+        // The young sport's history lives in the Story So Far; today's lives in the news.
+        Ringside.OpenStoryCommand = new RelayCommand(() => Desktop.Open(IsWatchingToday ? "news" : "story"));
+        Ringside.OpenOrgsCommand = new RelayCommand(() => Desktop.Open("orgs"));
+        Ringside.WatchNightCommand = new RelayCommand<int>(WatchNight);
         Tryout.OnChanged = () =>
         {
             RefreshAll();
@@ -130,8 +149,10 @@ public sealed partial class MainViewModel
     private async void AdvanceWatching(int weeks, bool toChapter)
     {
         if (_world is not { } w || !IsObserving || IsSkipping) return;
+        if (toChapter && !IsWatchingOrigins) return;   // today's sport has no chapters to run to
         Moments.Reset();
         StatusText = "";
+        var startedOn = w.CurrentDate;
         int chaptersBefore = w.Era.Chapters.Count;
         var liveBefore = w.Promotions.Values.Where(p => !p.Defunct).Select(p => p.Id).ToHashSet();
         int events = 0, fights = 0, ran = 0;
@@ -167,11 +188,19 @@ public sealed partial class MainViewModel
         RefreshAll();
         Autosave();
 
+        // Today's sport: the belts that changed hands over the span go in the banner (they never stop the clock).
+        bool today = IsWatchingToday;
+        string belts = today ? BeltsLine(w, startedOn) : "";
+        if (today && detail is not null && belts.Length > 0) detail = belts + " " + detail;
+        string quiet = today
+            ? (belts.Length > 0 ? belts + " No house opened, folded or was bought." : "No belt changed hands, and no house opened, folded or was bought.")
+            : "Nothing that changes the shape of the sport: no new chapter, no house opened or closed.";
+
         if (stoppedByHand && moments.Count == 0)
         {
             Ringside.Stop = new RingsideStop($"YOU STOPPED THE CLOCK  ·  {w.CurrentDate:d MMMM yyyy}  ·  AFTER {Later(ran)}".ToUpperInvariant(),
                 events == 0 ? "A quiet stretch: no nights." : $"{events} night{(events == 1 ? "" : "s")}, {fights} fight{(fights == 1 ? "" : "s")}.",
-                "Nothing that changed the shape of the sport so far: no new chapter, no house opened or closed.", Big: false);
+                today ? quiet : "Nothing that changed the shape of the sport so far: no new chapter, no house opened or closed.", Big: false);
             StatusText = $"You stopped the clock after {Later(ran)}.";
             Desktop.Open("ringside");
             return;
@@ -202,8 +231,10 @@ public sealed partial class MainViewModel
         {
             stop = new RingsideStop($"{span.ToUpperInvariant()} IS UP  ·  {w.CurrentDate:d MMMM yyyy}".ToUpperInvariant(),
                 events == 0 ? "A quiet stretch: no nights." : $"{events} night{(events == 1 ? "" : "s")}, {fights} fight{(fights == 1 ? "" : "s")}.",
-                "Nothing that changes the shape of the sport: no new chapter, no house opened or closed.", Big: false);
-            StatusText = $"{span} is up: nothing that changes the shape of the sport.";
+                quiet, Big: false);
+            StatusText = today
+                ? $"{span} is up: {events} night{(events == 1 ? "" : "s")}." + (belts.Length > 0 ? " " + belts : "")
+                : $"{span} is up: nothing that changes the shape of the sport.";
         }
         Ringside.Stop = stop;
         Desktop.Open("ringside");
@@ -234,12 +265,45 @@ public sealed partial class MainViewModel
             if (w.Get(id) is { Defunct: true } gone)
             {
                 moments.Add($"fold:{id.Value}");
-                lines.Add($"{gone.Name} has closed its doors: one house fewer in the sport.");
+                // Bought by a bigger house (the sport's own headline says so), or simply gone.
+                lines.Add(RingsideViewModel.BuyerOf(w, gone) is { } buyer
+                    ? $"{buyer.Name} has bought {gone.Name}: its belts retire with the banner."
+                    : $"{gone.Name} has closed its doors: one house fewer in the sport.");
             }
         if (moments.Count == 0) return false;
         headline = lines[0];
-        detail = string.Join(" ", lines.Skip(1).Append("If you mean to be part of what comes next, Found your promotion is on the right."));
+        var rest = lines.Skip(1);
+        // Only the young sport lets a watcher found a house of his own (PlayerFounding refuses today's world).
+        if (w.Mode == WorldMode.Origins) rest = rest.Append("If you mean to be part of what comes next, Found your promotion is on the right.");
+        detail = string.Join(" ", rest);
         return true;
+    }
+
+    /// <summary>
+    /// The belts that changed hands since <paramref name="since"/> (read off the titles' own lineages, the biggest
+    /// houses first): "3 belts changed hands: Ana Ruiz won the AFC women's flyweight belt; …" (or "was awarded the
+    /// vacant …" when no title bout that day crowned him). Empty when none did.
+    /// </summary>
+    internal static string BeltsLine(World w, DateOnly since)
+    {
+        var won = w.Titles.Values
+            .SelectMany(t => t.Lineage.Where(r => r.WonOn > since).Select(r => (Title: t, Reign: r)))
+            .Select(x => (x.Title, x.Reign, House: w.Get(x.Title.Promotion), Champ: w.Get(x.Reign.Champion)))
+            .Where(x => x.House is { Defunct: false } && x.Champ is not null)
+            .OrderByDescending(x => x.House!.Prestige.Value).ThenBy(x => x.Reign.WonOn).ThenBy(x => x.Title.Id.Value)
+            .ToList();
+        if (won.Count == 0) return "";
+        // "Won" only when a title bout that day crowned him; a vacated belt handed to the top contender
+        // (Lifecycle.VacateBelt) was awarded, not won.
+        var fought = w.Events.Values.Where(e => e.Status == EventStatus.Completed && e.Date > since)
+            .SelectMany(e => e.Card.Where(f => f.IsTitleFight && f.Outcome?.Winner is not null)
+                .Select(f => (e.Promotion, f.Outcome!.Winner!.Value, e.Date)))
+            .ToHashSet();
+        var named = won.Take(2).Select(x =>
+            $"{x.Champ!.FullName} {(fought.Contains((x.Title.Promotion, x.Champ.Id, x.Reign.WonOn)) ? "won the" : "was awarded the vacant")} "
+            + $"{x.House!.Abbreviation} {FighterRow.TitleDivision(w, x.Title, x.Champ.Sex).ToLowerInvariant()} belt");
+        return (won.Count == 1 ? "A belt changed hands: " : $"{won.Count} belts changed hands: ")
+               + string.Join("; ", named) + (won.Count > 2 ? $"; {won.Count - 2} more in the news." : ".");
     }
 
     /// <summary>"one week", "3 weeks", "5 months", "2 years".</summary>
@@ -266,16 +330,44 @@ public sealed partial class MainViewModel
         DeskNotes.Add("watching from ringside");
         var next = _world.Events.Values.Where(e => e.Status == EventStatus.Scheduled && e.Date >= _world.CurrentDate)
             .OrderBy(e => e.Date).ThenBy(e => e.Id.Value).FirstOrDefault();
+        if (IsWatchingToday)
+        {
+            // Today's calendar is full of hall shows: the note names the next night at one of the big houses.
+            var big = _world.Promotions.Values.Where(p => !p.Defunct).OrderByDescending(p => p.Prestige.Value).ThenBy(p => p.Id.Value)
+                .Take(RingsideViewModel.TodayHouses).Select(p => p.Id).ToHashSet();
+            next = _world.Events.Values.Where(e => e.Status == EventStatus.Scheduled && e.Date >= _world.CurrentDate && big.Contains(e.Promotion))
+                .OrderBy(e => e.Date).ThenBy(e => e.Id.Value).FirstOrDefault();
+        }
         if (next is not null)
             DeskNotes.Add($"{next.Name}: {Math.Max(0, next.Date.DayNumber - _world.CurrentDate.DayNumber)} days out");
-        DeskNotes.Add("found your promotion when you're ready");
+        DeskNotes.Add(IsWatchingToday ? "open any face for his story" : "found your promotion when you're ready");
     }
+
+    /// <summary>
+    /// Watch a finished night back in the fight-night window, bout by bout: the tale of the tape, the stats and the
+    /// judges' cards as they were stored. Read-only (the card is in the books); the round-by-round commentary is only
+    /// kept for a night as it is run, so a replay has the results without the call.
+    /// </summary>
+    private void WatchNight(int eventId)
+    {
+        if (_world?.Get(new EventId(eventId)) is not { Status: EventStatus.Completed } ev || ev.Card.Count == 0 || ev.Format == EventFormat.Tournament) return;
+        Watch.Load(_world, ev, replay: true);
+        if (HeadlessAutoBoot) return;   // harness runs drive Watch directly (no window to show)
+        var win = new WatchWindow { DataContext = this };
+        if (System.Windows.Application.Current?.MainWindow is { IsLoaded: true } owner) win.Owner = owner;
+        Watch.Start();
+        win.ShowDialog();
+        Watch.Pause();
+    }
+
+    /// <summary>Harness hook: load a finished night into the broadcast as the Ringside "Watch" button does.</summary>
+    internal void WatchNightForHarness(int eventId) => WatchNight(eventId);
 
     // ------------------------------------------------------------------ founding
 
     private void FoundPromotion()
     {
-        if (_world is null || !IsObserving || HeadlessAutoBoot) return;
+        if (_world is null || !IsWatchingOrigins || HeadlessAutoBoot) return;
         var vm = new FoundingViewModel(_world);
         var win = new FoundPromotionWindow(vm);
         if (System.Windows.Application.Current?.MainWindow is { IsLoaded: true } owner) win.Owner = owner;
