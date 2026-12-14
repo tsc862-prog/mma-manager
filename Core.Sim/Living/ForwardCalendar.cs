@@ -562,6 +562,7 @@ public static class ForwardCalendar
                 : matchmaker.BuildUndercard(world, promo.Id, need, ev.Date, around);
             if (under.Count == 0) continue;
             bool noCoMain = ev.Card.Count <= 1;   // announced with a main event only, lost its co-main, or emptied
+            var heldPlaces = RunningOrder.WindowNow(world, ev);   // the main card as it stands before the new bouts go in
 
             var fights = under.Select(m => new Fight
             {
@@ -579,8 +580,9 @@ public static class ForwardCalendar
             ev.Card.InsertRange(0, fights);
             LocalCircuit.YieldTo(world, fights);   // a promotion's booking beats a club card
             foreach (var m in under) { committed.Add(m.Red); committed.Add(m.Blue); }
-            // Nobody chose this card's second bout: the best draw takes the co-main, once (RunningOrder).
-            if (noCoMain) RunningOrder.Arrange(world, ev, holdCoMain: false);
+            // The new bouts compete only for the main-card places nobody holds (RunningOrder); when nobody chose
+            // this card's second bout, the best draw takes the co-main.
+            RunningOrder.Arrange(world, ev, holdCoMain: !noCoMain, members: heldPlaces);
         }
 
         // The running order of every card close to its date, the full ones too (popularity moves week to week):

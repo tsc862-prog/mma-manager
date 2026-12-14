@@ -143,10 +143,15 @@ public class ForwardCalendarTests
         var world = Build();
         var tick = new WorldTick();
         var announced = new Dictionary<EventId, (FighterId, FighterId)>();
+        // The first-seen main event and co-main of every AI card (the announcement's top two), as bouts.
+        var firstTop = new Dictionary<EventId, Fight[]>();
         void Snap()
         {
             foreach (var e in AiScheduled(world).Where(e => e.Card.Count > 0 && !announced.ContainsKey(e.Id)))
+            {
                 announced[e.Id] = (e.Card[^1].RedCorner, e.Card[^1].BlueCorner);
+                firstTop[e.Id] = e.Card.Skip(Math.Max(0, e.Card.Count - 2)).ToArray();
+            }
         }
         Snap();
         var newYear = AiScheduled(world).First(e => e.Name.StartsWith("ICF Emperor's New Year"));
@@ -187,6 +192,11 @@ public class ForwardCalendarTests
         // set) - and most announced mains do happen as announced.
         var ran = announced.Keys.Select(id => world.Events[id]).Where(e => e.Status == EventStatus.Completed).ToList();
         Assert.True(ran.Count > 100, $"only {ran.Count} announced AI cards ran in 26 weeks");
+        // Main-card places are sticky (Booking.RunningOrder): an announced main event or co-main still on the card on
+        // the night runs on the main card, however many times the network moved a bigger name above it.
+        foreach (var e in ran)
+            foreach (var f in firstTop[e.Id].Where(e.Card.Contains))
+                Assert.False(e.IsPrelim(f), $"{e.Name}: an announced top-two bout ran on the prelims");
         int asAnnounced = 0, demoted = 0, gone = 0;
         foreach (var e in ran)
         {
@@ -203,8 +213,8 @@ public class ForwardCalendarTests
                 $"{e.Name}: the announced main event fell off the main card");
             demoted++;
         }
-        // Seed 5 over 26 weeks: 136 announced cards ran, 115 as announced, 10 demoted for the network, 11 lost a headliner
-        // (3 demoted before Booking.RunningOrder: the network only looks inside the broadcast window, and the running
+        // Seed 5 over 26 weeks: 137 announced cards ran, 110 as announced, 10 demoted for the network, 17 lost a headliner
+        // (the fight-week rolls walk the card in running order, so a new order moves which bouts they land on; 3 demoted before Booking.RunningOrder: the network only looks inside the broadcast window, and the running
         // order, run before it each week, now puts the house's draws there, so a name that clears the star clause is on
         // the main card to be found). The bound sits just above today's 10 so a jump from here is caught.
         Assert.True(demoted <= ran.Count * 0.08, $"{demoted}/{ran.Count} announced main events demoted for the network");
