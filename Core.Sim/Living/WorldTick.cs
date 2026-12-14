@@ -441,6 +441,8 @@ public sealed class WorldTick
         }
         // The card has stopped changing: an AI card's room fits the bout that actually headlines.
         if (aiCard) ForwardCalendar.FitRoomOnTheNight(world, ev);
+        // ...and its draws sit on the main card as the public knows them tonight (the player orders his own bill).
+        if (aiCard) RunningOrder.Arrange(world, ev);
 
         using (TickProbe.Phase("events/run")) _events.RunEvent(world, ev, playByPlay);
         using (TickProbe.Phase("events/after-card")) AfterCard(world, ev, rng, report);

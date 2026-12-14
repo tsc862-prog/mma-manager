@@ -310,6 +310,8 @@ static void RunCompare(int seeds, int years, ulong firstSeed = 1)
         res.Rooms = rooms;
         var fame = new LongSim.FameSpread();
         res.Fame = fame;
+        var order = new LongSim.CardOrder();
+        res.Order = order;
         var flow = new LongSim.TalentFlow();
         res.Flow = flow;
         var marks = new LongSim.YearMarks();
@@ -328,6 +330,7 @@ static void RunCompare(int seeds, int years, ulong firstSeed = 1)
                 media.BeforeWeek(world);
                 rooms.BeforeWeek(world);
                 fame.BeforeWeek(world);
+                order.BeforeWeek(world);
                 flow.BeforeWeek(world);
                 var weekBefore = world.CurrentDate;
                 tick.AdvanceWeeks(world, 1);
@@ -336,6 +339,7 @@ static void RunCompare(int seeds, int years, ulong firstSeed = 1)
                 media.AfterWeek(world);
                 rooms.AfterWeek(world);
                 fame.AfterWeek(world);
+                order.AfterWeek(world);
                 flow.AfterWeek(world);
                 int from = 0;
                 if (lastSeen is not null)
@@ -547,6 +551,7 @@ static void RunCompare(int seeds, int years, ulong firstSeed = 1)
     LongSim.MediaHealth.Print(all.Select(r => r.Media).Where(f => f is not null).Select(f => f!).ToList());
     LongSim.RoomHealth.Print(all.Select(r => r.Rooms).Where(f => f is not null).Select(f => f!).ToList());
     LongSim.FameSpread.Print(all.Select(r => r.Fame).Where(f => f is not null).Select(f => f!).ToList());
+    LongSim.CardOrder.Print(all.Select(r => r.Order).Where(f => f is not null).Select(f => f!).ToList());
     LongSim.TalentFlow.Print(all.Select(r => r.Flow).Where(f => f is not null).Select(f => f!).ToList());
     LongSim.YearMarks.Print(all.Select(r => r.Marks).Where(f => f is not null).Select(f => f!).ToList());
     LongSim.MediaHealth.PrintAcquisitions(all.Select(r => r.Media).Where(f => f is not null).Select(f => f!).ToList());
@@ -745,6 +750,7 @@ sealed class SeedResult
     public LongSim.MediaHealth? Media;
     public LongSim.RoomHealth? Rooms;
     public LongSim.FameSpread? Fame;
+    public LongSim.CardOrder? Order;
     public LongSim.TalentFlow? Flow;
     public LongSim.YearMarks? Marks;
 }

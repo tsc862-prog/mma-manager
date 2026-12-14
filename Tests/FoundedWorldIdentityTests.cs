@@ -17,15 +17,26 @@ namespace MmaManager.Tests;
 /// weeks). Recaptured again on 51d0c8b (two stadiums renamed; the hire hashes the name). w0 equals CI's value; w6
 /// captured with FOUNDED_IDENTITY_OUT on the branch.
 /// When the sim changes ON PURPOSE, recapture: set FOUNDED_IDENTITY_OUT to a file path and run this class.
+/// Recaptured on world/stars-main-card (an AI card's running order below its main event, Booking.RunningOrder: no draw,
+/// no field). All four keys move. w0 moves already at build: the day-one calendar (ForwardCalendar.SeedOpening) fills the
+/// close undercards and now sorts them, so the order of Event.Card differs (same bouts). w6 moves as in TickIdentityTests:
+/// the draws fight on the main card and the fight-week rolls walk the card in its new order. The w0 values were read from
+/// the CI failure log; the w6 values were recaptured locally with FOUNDED_IDENTITY_OUT (the local w0 matched CI exactly).
+/// Recaptured again after review (the co-main held, the running order before the network, and day one's undercard
+/// fill posting no network news, as the rest of SeedOpening posts nothing): w0 from the CI failure log, w6 locally
+/// (the local w0 matched CI again).
+/// Recaptured on top of main d0a4fe1 (twelve stadiums) for world/stars-main-card at d1e9109 (sticky main-card places,
+/// and a belt main event that yields only to a belt): all four keys, locally with FOUNDED_IDENTITY_OUT, w0 checked
+/// against the CI failure log.
 /// </summary>
 public class FoundedWorldIdentityTests
 {
     private static readonly Dictionary<string, string> Expected = new(StringComparer.Ordinal)
     {
-        ["founded-womens-31-w0"] = "B04829D3A94ABF37D720",    // 2026-01-01, 6216 fighters
-        ["founded-womens-31-w6"] = "52BA95F509F1E32CD7B7",    // 2026-02-12, 3924 events, 6332 fighters
-        ["founded-menonly-32-w0"] = "40E1AA7A6365F5CC24E4",   // 2026-01-01, 5055 fighters
-        ["founded-menonly-32-w6"] = "9989A425FFF9AAEE1E8D",   // 2026-02-12, 3563 events, 5158 fighters
+        ["founded-womens-31-w0"] = "3604AA33B1F1B376440D",    // 2026-01-01, 6216 fighters
+        ["founded-womens-31-w6"] = "B5B4114E02B3599A5176",    // 2026-02-12, 3924 events, 6321 fighters
+        ["founded-menonly-32-w0"] = "13F482F8CB834620CE21",   // 2026-01-01, 5055 fighters
+        ["founded-menonly-32-w6"] = "6DB41DDFB47B5B9485C5",   // 2026-02-12, 3563 events, 5159 fighters
     };
 
     public static IEnumerable<object[]> Cases() => new[] { "founded-womens-31", "founded-menonly-32" }.Select(k => new object[] { k });

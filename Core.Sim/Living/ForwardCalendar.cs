@@ -142,7 +142,7 @@ public static class ForwardCalendar
         var matchmaker = new Matchmaker();
         var events = new EventService();
         Announce(world, world.CurrentDate, matchmaker, events, postNews: false, startAfterToday: true);
-        FillUndercards(world, world.CurrentDate, matchmaker);
+        FillUndercards(world, world.CurrentDate, matchmaker, postNews: false);
     }
 
     private static void Announce(World world, DateOnly today, Matchmaker matchmaker, EventService events,
@@ -537,7 +537,7 @@ public static class ForwardCalendar
     /// on the night and isn't committed anywhere else. Re-run each week inside
     /// the window, so a bout lost to a withdrawal gets its slot refilled.
     /// </summary>
-    private static void FillUndercards(World world, DateOnly today, Matchmaker matchmaker)
+    private static void FillUndercards(World world, DateOnly today, Matchmaker matchmaker, bool postNews = true)
     {
         var committed = Unbookable(world);
         foreach (var ev in world.Events.Values
@@ -563,6 +563,8 @@ public static class ForwardCalendar
                     : matchmaker.Headliners(world, promo.Id, ev.Date, around))
                 : matchmaker.BuildUndercard(world, promo.Id, need, ev.Date, around);
             if (under.Count == 0) continue;
+            bool noCoMain = ev.Card.Count <= 1;   // announced with a main event only, lost its co-main, or emptied
+            var heldPlaces = RunningOrder.WindowNow(world, ev);   // the main card as it stands before the new bouts go in
 
             var fights = under.Select(m => new Fight
             {
@@ -580,15 +582,25 @@ public static class ForwardCalendar
             ev.Card.InsertRange(0, fights);
             LocalCircuit.YieldTo(world, fights);   // a promotion's booking beats a club card
             foreach (var m in under) { committed.Add(m.Red); committed.Add(m.Blue); }
+            // The new bouts compete only for the main-card places nobody holds (RunningOrder); when nobody chose
+            // this card's second bout, the best draw takes the co-main.
+            RunningOrder.Arrange(world, ev, holdCoMain: !noCoMain, members: heldPlaces);
         }
 
-        // The running order of every card close to its date, the full ones too (popularity moves week to week).
+        // The running order of every card close to its date, the full ones too (popularity moves week to week):
+        // the draws up the card into the broadcast window (RunningOrder) first, so the network reads a sorted window
+        // the week the undercard goes in, then the network's main event (which leaves the main it moves down second
+        // from the top, where RunningOrder holds it).
         foreach (var ev in world.Events.Values
                      .Where(e => e.Status == EventStatus.Scheduled && e.Promotion != world.PlayerPromotion
                                  && e.Date >= today && e.Date.DayNumber - today.DayNumber <= UndercardFillDays)
                      .OrderBy(e => e.Date).ThenBy(e => e.Id.Value)
                      .ToList())
-            HeadlineForTheNetwork(world, ev, newsOn: today);
+        {
+            RunningOrder.Arrange(world, ev);
+            // Day one posts nothing (SeedOpening): the prologue reports the opening calendar, oldest first.
+            HeadlineForTheNetwork(world, ev, newsOn: postNews ? today : null);
+        }
     }
 
     /// <summary>
@@ -601,7 +613,11 @@ public static class ForwardCalendar
     /// Only bouts already inside the broadcast window
     /// (<see cref="Finance.MediaService.BroadcastWindow"/>) move, and only up: a main event that answers the clause as
     /// well as any of them stays, and nobody is added, held or moved between cards. A belt that drops to the co-main is
-    /// still on the line (the networks' title clause reads the whole card). Left alone: the player's cards, a
+    /// still on the line (the networks' title clause reads the whole card). A title main event only ever gives the top
+    /// to another title fight (the bigger belt over the lesser), never to a non-title bout, however big the name: a
+    /// belt main under the clause simply runs under it, and the card takes the network's ordinary strike for a
+    /// headliner below the bar (MediaService's per-card audit: reduced rights, one strike), exactly as a card with no
+    /// bigger name on its main card does. Left alone: the player's cards, a
     /// champion-vs-champion superfight, a main event an authored booking names, the 1993 world. Before this the
     /// matchmaker never looked at the clause and 81% of the flagship's media strikes were a headliner under it (longsim,
     /// 40 seeds). On a card already announced (<paramref name="newsOn"/> set: the weekly pass, a replaced main event; not the
@@ -623,7 +639,7 @@ public static class ForwardCalendar
                                       world.Get(f.BlueCorner)?.Intangibles.Popularity.Value ?? 0);
         var best = ev.Card.Skip(ev.Card.Count - window).Take(window - 1)
             .Select(f => (F: f, Star: Matchmaker.StarTier(world, bar, f.RedCorner, f.BlueCorner)))
-            .Where(x => x.Star > now)
+            .Where(x => x.Star > now && (x.F.IsTitleFight || !main.IsTitleFight))   // a belt main yields only to a belt
             .OrderByDescending(x => x.Star).ThenByDescending(x => x.F.IsTitleFight).ThenByDescending(x => Draw(x.F))
             .ThenBy(x => x.F.Id.Value)
             .Select(x => x.F).FirstOrDefault();
@@ -646,8 +662,8 @@ public static class ForwardCalendar
             .Where(d => d.Requirements.Any(r => r.Kind == DealRequirementKind.MinStarPower && r.Threshold == bar))
             .Select(d => d.Partner).OrderBy(n => n, StringComparer.Ordinal).FirstOrDefault() ?? "The network";
         string body = (ev.Id.Value % 2 == 0)
-            ? $"{partner} wants the bigger name on top: {Bout(top)} now headlines {ShowLabel(promo, ev)}, and {Bout(was)} moves to the co-main."
-            : $"{Bout(was)} slides to the co-main. {partner} asked for a main-eventer its viewers know, and {Bout(top)} closes the show.";
+            ? $"{partner} wants the bigger name on top: {Bout(top)} now headlines {ShowLabel(promo, ev)}, and {Bout(was)} moves down the bill."
+            : $"{Bout(was)} gives up the top of the bill. {partner} asked for a main-eventer its viewers know, and {Bout(top)} closes the show.";
         News.Post(world, on, NewsCategory.General, $"{ev.Name} {NewMainEventMarker}", body, promo.Id, top.RedCorner, ev.Id);
     }
 

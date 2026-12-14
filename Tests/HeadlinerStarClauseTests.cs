@@ -18,6 +18,8 @@ namespace MmaManager.Tests;
 /// that clears with room to spare; a new top of an announced bill was not news. The rest guard what must not change:
 /// an overdue belt is the one booked, nobody clears the clause (the usual order), no clause, a co-main pick, a star on
 /// the prelims, a main event that clears it, a bare clear over another bare clear, the player's house, the 1993 world.
+/// A belt main event gives the top only to another belt, never to a non-title bout (review, world/stars-main-card): a
+/// belt main under the clause runs under it and the card takes the network's ordinary strike.
 /// Every scene is built two years past the generated history, so only the bouts staged here are recent.
 /// </summary>
 public class HeadlinerStarClauseTests
@@ -233,24 +235,58 @@ public class HeadlinerStarClauseTests
         return ev;
     }
 
+    // The main event as a non-title five-round headliner (the bout belt A's men would have had).
+    private static Event NonTitleMain(Event ev)
+    {
+        ev.Card[^1].IsTitleFight = false;
+        ev.Card[^1].Title = null;
+        return ev;
+    }
+
+    // A main-card bout made belt B's title fight.
+    private static Fight ForBeltB(Scene s, Fight f)
+    {
+        f.IsTitleFight = true;
+        f.Title = s.B.T.Id;
+        return f;
+    }
+
     [Fact]
     public void CloseToTheDate_AMainCardBoutThatClearsTheClause_GoesOnTop()
     {
         var s = Build();
-        var ev = Card(s);
-        var titleFight = ev.Card[^1];
+        var ev = NonTitleMain(Card(s));
+        var oldMain = ev.Card[^1];
         var starBout = ev.Card[2];
         s.W.Get(starBout.BlueCorner)!.Intangibles.Popularity = 78;
         ForwardCalendar.RunWeekly(s.W, s.W.CurrentDate, new Matchmaker(), new EventService());
         Assert.Same(starBout, ev.Card[^1]);
         Assert.Equal(s.P.Rules.TitleRounds, starBout.ScheduledRounds);
-        Assert.Contains(titleFight, ev.Card);
-        Assert.True(titleFight.IsTitleFight);   // the belt is still on the line, as the co-main
+        Assert.Same(oldMain, ev.Card[^2]);
         Assert.True(DealCompliance.Meets(s.W, ev, new DealRequirement(DealRequirementKind.MinStarPower, Clause)));
     }
 
     [Fact]
-    public void AnOverdueBelt_IsBookedOntoTheCard_ButABiggerNameMayRunAboveIt()
+    public void CloseToTheDate_ABeltMainEvent_IsNotBumpedByANonTitleStar_AndTakesAnOrdinaryStrike()
+    {
+        var s = Build();
+        var ev = Card(s);
+        var titleFight = ev.Card[^1];
+        var starBout = ev.Card[2];
+        s.W.Get(starBout.BlueCorner)!.Intangibles.Popularity = 90;   // the biggest name in the house, no belt
+        ForwardCalendar.RunWeekly(s.W, s.W.CurrentDate, new Matchmaker(), new EventService());
+        Assert.Same(titleFight, ev.Card[^1]);
+        Assert.True(titleFight.IsTitleFight);
+        Assert.Equal(s.P.Rules.TitleRounds, titleFight.ScheduledRounds);
+        Assert.NotEqual(s.P.Rules.TitleRounds, starBout.ScheduledRounds);
+        Assert.False(ev.IsPrelim(starBout));
+        // The clause is missed the ordinary way: the per-card audit (MediaService: one strike, reduced rights) reads a
+        // headliner under the bar, as on any card with no bigger name on its main card.
+        Assert.False(DealCompliance.Meets(s.W, ev, new DealRequirement(DealRequirementKind.MinStarPower, Clause)));
+    }
+
+    [Fact]
+    public void AnOverdueBelt_IsBookedOntoTheCard_AndABiggerNameWithoutABelt_StaysBelowIt()
     {
         var s = Build(idleA: 150);                // A's champion (nobody knows him: 40) is overdue
         var star = s.B.Ranked[3];                 // a well-known man on the main card, not B's challenger
@@ -260,10 +296,11 @@ public class HeadlinerStarClauseTests
         var ev = Card(s);                         // A's title fight announced on top; the star's bout on the main card
         var titleFight = ev.Card[^1];
         var starBout = ev.Card.Single(f => f.RedCorner == star.Id || f.BlueCorner == star.Id);
+        var before = ev.Card.ToList();
         ForwardCalendar.HeadlineForTheNetwork(s.W, ev);
-        Assert.Same(starBout, ev.Card[^1]);
-        Assert.Same(titleFight, ev.Card[^2]);
-        Assert.True(titleFight.IsTitleFight);
+        Assert.Equal(before, ev.Card);
+        Assert.Same(titleFight, ev.Card[^1]);
+        Assert.Contains(starBout, ev.Card);
         Assert.Equal(s.P.Rules.TitleRounds, titleFight.ScheduledRounds);
     }
 
@@ -291,11 +328,11 @@ public class HeadlinerStarClauseTests
         var ev = Card(s);
         var main = ev.Card[^1];
         s.A.Champ.Intangibles.Popularity = Clause + 1;                       // clears, under the margin (tier 1)
-        var bare = ev.Card[2];
+        var bare = ForBeltB(s, ev.Card[2]);                                   // belt over belt: allowed
         s.W.Get(bare.RedCorner)!.Intangibles.Popularity = Clause + 2;          // also tier 1
         ForwardCalendar.HeadlineForTheNetwork(s.W, ev);
         Assert.Same(main, ev.Card[^1]);                                        // tier 1 does not displace tier 1
-        var safe = ev.Card[3];
+        var safe = ForBeltB(s, ev.Card[3]);
         s.W.Get(safe.RedCorner)!.Intangibles.Popularity = Clause + Matchmaker.StarMargin;   // tier 2
         ForwardCalendar.HeadlineForTheNetwork(s.W, ev);
         Assert.Same(safe, ev.Card[^1]);
@@ -307,12 +344,14 @@ public class HeadlinerStarClauseTests
     {
         var s = Build();
         var quiet = Card(s);
+        ForBeltB(s, quiet.Card[3]);
         s.W.Get(quiet.Card[3].RedCorner)!.Intangibles.Popularity = 80;
         int before = s.W.News.Count(n => n.Headline.EndsWith(ForwardCalendar.NewMainEventMarker));
         ForwardCalendar.HeadlineForTheNetwork(s.W, quiet);                      // at announcement: its own headline follows
         Assert.Equal(before, s.W.News.Count(n => n.Headline.EndsWith(ForwardCalendar.NewMainEventMarker)));
 
         var ev = Card(s);
+        ForBeltB(s, ev.Card[3]);
         Assert.True(ForwardCalendar.MeritsHeadline(s.W, ev), "a belt on top of a Continental+ card makes the news");
         ForwardCalendar.HeadlineForTheNetwork(s.W, ev, newsOn: s.W.CurrentDate);
         var posted = s.W.News.Where(n => n.Headline == $"{ev.Name} {ForwardCalendar.NewMainEventMarker}").ToList();
@@ -326,7 +365,7 @@ public class HeadlinerStarClauseTests
         var s = Build();
         s.P.MediaDeals.Clear();
         s.P.MediaDeals.Add(Network(s.W, MediaKind.PpvCarrier, 55));
-        var ev = Card(s);
+        var ev = NonTitleMain(Card(s));
         var starBout = ev.Card[3];
         s.W.Get(starBout.RedCorner)!.Intangibles.Popularity = 60;
         ForwardCalendar.HeadlineForTheNetwork(s.W, ev);
@@ -340,7 +379,7 @@ public class HeadlinerStarClauseTests
     public void AStarOnThePrelims_IsNotMovedUp()
     {
         var s = Build();
-        var ev = Card(s);
+        var ev = NonTitleMain(Card(s));
         var before = ev.Card.ToList();
         s.W.Get(ev.Card[0].RedCorner)!.Intangibles.Popularity = 90;   // outside the five-fight window
         ForwardCalendar.HeadlineForTheNetwork(s.W, ev);
@@ -351,7 +390,7 @@ public class HeadlinerStarClauseTests
     public void AMainEventThatClearsTheClause_Stays()
     {
         var s = Build();
-        var ev = Card(s);
+        var ev = NonTitleMain(Card(s));
         var before = ev.Card.ToList();
         s.A.Champ.Intangibles.Popularity = 75;                        // clears 70 with room to spare
         s.W.Get(ev.Card[2].RedCorner)!.Intangibles.Popularity = 95;   // a bigger name below changes nothing
@@ -363,7 +402,7 @@ public class HeadlinerStarClauseTests
     public void ThePlayersCard_AndThe1993World_AreLeftAlone()
     {
         var s = Build();
-        var ev = Card(s);
+        var ev = NonTitleMain(Card(s));
         var before = ev.Card.ToList();
         s.W.Get(ev.Card[2].RedCorner)!.Intangibles.Popularity = 90;
         var ai = s.W.PlayerPromotion;

@@ -79,13 +79,23 @@ namespace MmaManager.Tests;
 /// staffed like one): both modern pins move (the venue rows themselves, then the gates of the nights that move up); no
 /// Origins pin moves. Values equal CI's on fc2bc6b; recaptured again on 51d0c8b (two stadiums renamed: the hire hashes the
 /// name and the venue rows are in the digest; the player's new card no longer opens in a stadium); event and fighter counts recounted with TICK_IDENTITY_OUT on the branch.
+/// Recaptured on world/stars-main-card (an AI card's running order below its main event puts a belt first, then the
+/// better-known names, Booking.RunningOrder: no draw, no field). Both modern pins move: from the first undercards the
+/// draws sit on the main card, so who gets the full main-card popularity gain and the screen's city fame changes, and the
+/// fight-week rolls that walk the card in running order land on different bouts. No Origins pin moves (Origins is left
+/// alone; all four equal main's at 6871bd5).
+/// Recaptured again on world/stars-main-card after review (from the CI failure log): the running order now holds the
+/// bout second from the top (the announced co-main, or a main the network moved down) and runs before the network
+/// each week, so both modern pins move again. No Origins pin moves.
+/// Recaptured from the CI failure log on top of main d0a4fe1 (stadiums) for world/stars-main-card at d1e9109: main-card
+/// places are sticky and a belt main event yields only to a belt, so both modern pins move. No Origins pin moves.
 /// </summary>
 public class TickIdentityTests
 {
     private static readonly Dictionary<string, string> Expected = new(StringComparer.Ordinal)
     {
-        ["modern-ai-11-y2"] = "123CE9F8FA674ED1C8A0",   // 2027-12-30, 4635 events, 7543 fighters
-        ["modern-player-4-y2"] = "ADBE9F67805D5B5E4011",   // 2027-12-30, 4584 events, 7575 fighters
+        ["modern-ai-11-y2"] = "E0584675D6893482C9FB",   // 2027-12-30 (recaptured from CI on world/stars-main-card)
+        ["modern-player-4-y2"] = "3809F326ED454AD24510",   // 2027-12-30 (recaptured from CI on world/stars-main-card)
         ["origins-player-3-y4"] = "F572D25439AA44611209",   // 1996-12-27, 68 events, 177 fighters
         ["origins-player-8-y10"] = "72819CCC80053DE57556",   // 2002-12-20, 193 events, 311 fighters
         ["origins-observer-5-y10"] = "B623CA75E4DD74ED6647",   // 2002-12-20, 306 events, 420 fighters

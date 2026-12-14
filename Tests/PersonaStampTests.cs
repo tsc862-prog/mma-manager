@@ -40,7 +40,12 @@ public class PersonaStampTests
     // so today's draws, gates and banks differ inside twelve weeks and the Modern pin moves whole. The Origins world is identical.)
     // (Unchanged by db/big-venues: the stadium rooms stand in today's world but are an occasion's room, and no flagship or
     // superfight is staged in one inside twelve weeks, so the digest, which reads people and banks, not venue rows, equals main's.)
-    private const string ModernNoCatalog12Weeks = "B8C614EE0AD13B05";
+    private const string ModernNoCatalog12Weeks = "63CB9969D22BDBB0";
+    // (Re-pinned on world/stars-main-card: an AI card now runs its best-known names on the main card (Booking.RunningOrder),
+    // so popularity gains and the fight-week rolls that walk the card in order differ inside twelve weeks and the Modern pin
+    // moves whole. The Origins world is identical. Re-pinned again after review: the co-main is held and the running
+    // order runs before the network, so the Modern pin moves again. Recaptured from CI on top of main d0a4fe1 (stadiums)
+    // for d1e9109: sticky main-card places and a belt main that yields only to a belt.)
     private const string OriginsNoCatalog12Weeks = "5AF296CA832E8562";
 
     // Who exists, how famous, how they did, where they are, plus every house's bank and the size of the record.
