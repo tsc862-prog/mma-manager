@@ -9,5 +9,11 @@ namespace MmaManager.Wpf;
 /// </summary>
 public partial class WatchWindow : Window
 {
-    public WatchWindow() { InitializeComponent(); }
+    public WatchWindow()
+    {
+        InitializeComponent();
+        // Its content zooms with the text size, and the window opens to suit the screen.
+        if (Content is FrameworkElement root) Shell.DisplayPreferences.Zoom(root);
+        Shell.ScreenArea.FitBigWindow(this, 1900, 1180);
+    }
 }
