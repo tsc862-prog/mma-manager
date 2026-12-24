@@ -3435,15 +3435,28 @@ public partial class App : Application
                     var openId = openCard.Id;
                     string openName = openCard.Name;
                     bool ran = false;
+                    // Force the two routine things that used to turn it red: the plan form's date rolling over
+                    // (set to today before each step, so it has passed when the card runs) and a pairing picked for this card
+                    // but never added (its corners are gone from the list once the card has run).
+                    foreach (var div in bk.Divisions.ToList())
+                    {
+                        bk.SelectedDivision = div;
+                        if (bk.RedOptions.Count == 0) continue;
+                        bk.SelectedRed = bk.RedOptions[0];
+                        if (bk.BlueOptions.Count > 0) { bk.SelectedBlue = bk.BlueOptions[0]; break; }
+                    }
+                    string? pairing = bk.SelectedRed is null || bk.SelectedBlue is null ? null : $"{bk.SelectedRed.Display} vs {bk.SelectedBlue.Display}";
                     for (int wk = 0; !ran && wk < 26; wk++)
                     {
+                        bk.NewEventDate = vm.LiveWorld!.CurrentDate.ToDateTime(TimeOnly.MinValue);   // (has passed by the next refresh)
                         if (vm.IsFightNight) vm.SimTonightCommand.Execute(null); else vm.AdvanceWeekCommand.Execute(null);
                         ran = vm.LiveWorld!.Get(openId)?.Status == MmaManager.Core.Model.EventStatus.Completed;
                         if (!ran && bk.SelectedEvent?.Model.Id != openId) bk.SelectEvent(openId);   // (keep it the one open)
                     }
-                    Console.WriteLine($"Booking after {openName} ran ({ran}): error={bk.StatusIsError} status='{bk.Status}'");
-                    if (ran && (bk.Status.Contains($"{openName} is no longer on your schedule") || !bk.Status.Contains($"{openName} is in the books")))
-                        throw new InvalidOperationException("the desk did not report a finished show as in the books");
+                    Console.WriteLine($"Booking after {openName} ran ({ran}; picked but not added: {pairing ?? "none"}): error={bk.StatusIsError} status='{bk.Status}'");
+                    if (ran && (bk.StatusIsError || bk.Status.Contains($"{openName} is no longer on your schedule")
+                                || !bk.Status.Contains($"{openName} is in the books") || !bk.Status.Contains("date moved on")))
+                        throw new InvalidOperationException("the desk did not report a finished show (date rolled, pairing gone) as plain good news");
                 }
 
                 // Inbox: a desk decision is answered from inside its letter, through the desk's own command.

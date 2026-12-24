@@ -33,7 +33,8 @@ public class DealComplianceMissTests
             .Select(x => (x.Ev, x.Avg!.Value))
             .First();
         int target = (int)Math.Ceiling(avg);
-        Assert.Equal(target, (int)Math.Round(avg));   // the naive rounding would have read "target against target+"
+        // the naive rounding would have read "target against target+" (away from zero: an exact .5 rounds up too)
+        Assert.Equal(target, (int)Math.Round(avg, MidpointRounding.AwayFromZero));
         var req = new DealRequirement(DealRequirementKind.MinCardQuality, target);
         Assert.False(DealCompliance.Meets(world, ev, req));
 

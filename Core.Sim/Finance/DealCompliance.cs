@@ -114,7 +114,7 @@ public static class DealCompliance
             case DealRequirementKind.MinMainCard:
                 return $"{ev.EffectiveMainCard} main-card fight{(ev.EffectiveMainCard == 1 ? "" : "s")} against their {t}+";
             case DealRequirementKind.MaxMainCard:
-                return $"{ev.EffectiveMainCard} main-card fights against their {t} at most";
+                return $"{ev.EffectiveMainCard} main-card fight{(ev.EffectiveMainCard == 1 ? "" : "s")} against their {t} at most";
             default:
                 return Describe(req);
         }
