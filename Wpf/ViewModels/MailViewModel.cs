@@ -217,8 +217,54 @@ public sealed class MailViewModel : ObservableObject
         _all = Enumerable.Reverse(world.Mail).Select(m => Build(world, player, m)).ToList();
         UnreadCount = world.Mail.Count(m => !m.Read);
         NoMail = _all.Count == 0;
+        if (_revealSelected)
+        {
+            // A deep link opened one letter: make sure the folder on show has it in the list
+            // (a letter that needs an answer goes to "Needs a decision", anything else to Everything).
+            _revealSelected = false;
+            var row = _selectedMessage is null ? null : _all.FirstOrDefault(l => ReferenceEquals(l.Model, _selectedMessage));
+            if (row is not null && _folderKey != MailFolder.Everything && !row.Folders.Contains(_folderKey))
+                _folderKey = row.NeedsDecision ? MailFolder.Decisions : MailFolder.Everything;
+        }
         RefreshFolders();
         Refilter();
+    }
+
+    private bool _revealSelected;
+
+    /// <summary>
+    /// Open one letter: rebuild the inbox with it selected and shown (its folder switched if the one on
+    /// show doesn't hold it) and mark it read. Held by message, so the refresh when the app opens keeps it.
+    /// </summary>
+    public void OpenLetter(World world, MailMessage message)
+    {
+        // Read first, then rebuild: marking it read afterwards would rebuild the waiting list under the open letter.
+        _world = world;
+        MarkRead(new[] { message });
+        _selectedMessage = message;
+        _revealSelected = true;
+        Attach(world);
+    }
+
+    /// <summary>Open the letter a desk decision was written in. False (nothing changed) when it has none.</summary>
+    public bool OpenDecision(World world, Decision decision)
+    {
+        if (LetterFor(world, decision) is not { } m) return false;
+        OpenLetter(world, m);
+        return true;
+    }
+
+    /// <summary>
+    /// The letter a desk decision came in: a rival's offer is the "has an offer from" letter about him; every
+    /// other call is the "Decision:" letter that <see cref="Build"/> ties to it (same day, body opens with its detail).
+    /// </summary>
+    public static MailMessage? LetterFor(World w, Decision d)
+    {
+        if (d.Kind == DecisionKind.RivalOffer && d.Fighter is { } fid && w.Get(fid) is { } f)
+            return w.Mail.LastOrDefault(m => m.AboutFighter == fid
+                                             && m.Subject.StartsWith($"{f.FullName} has an offer from ", StringComparison.Ordinal));
+        return w.Mail.LastOrDefault(m => m.Date == d.Created && m.Subject.StartsWith("Decision:", StringComparison.Ordinal)
+            && ReferenceEquals(w.Decisions.FirstOrDefault(x => x.Created == m.Date && m.Body.StartsWith(x.Detail, StringComparison.Ordinal)), d));
     }
 
     private void RefreshFolders()
@@ -275,8 +321,18 @@ public sealed class MailViewModel : ObservableObject
         foreach (var l in _all) l.Unread = !l.Model.Read;
         UnreadCount = _world.Mail.Count(m => !m.Read);
         var keep = _folderKey;
+        var open = _selected;
         RefreshFolders();
         _folderKey = keep;
+        // Rebuilding the waiting list clears a list bound to Selected, which pushes a null selection back:
+        // the letter being read stays open.
+        if (open is not null && _selected is null && ReferenceEquals(open.Model, _selectedMessage))
+        {
+            _selected = open;
+            open.IsSelected = true;
+            OnPropertyChanged(nameof(Selected));
+            OnPropertyChanged(nameof(HasSelection));
+        }
     }
 
     // --- Building a letter ------------------------------------------------------------

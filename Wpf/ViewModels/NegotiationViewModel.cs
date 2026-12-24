@@ -177,7 +177,7 @@ public sealed class NegotiationViewModel : ObservableObject
         Occasion = renewal ? "RE-SIGNING TALKS" : fighter.Contract is null ? "FREE AGENT" : "CONTRACT TALKS";
 
         // Seed the slip as an opening BID a notch under his number — the player
-        // haggles up from here (or hits "Meet his number" to end it).
+        // haggles up from here (or hits "Meet his number and sign" to end it).
         bool exclusive = Negotiator.WantsExclusivity(promo);
         _offerExclusive = exclusive;
         _view = session.View(exclusive, false);

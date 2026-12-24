@@ -362,6 +362,7 @@ public sealed partial class BookingViewModel : ObservableObject
 
         var today = world.CurrentDate.ToDateTime(TimeOnly.MinValue);
         var dropped = new List<string>();
+        string? dateMoved = null;   // the plan form's routine roll-over (Restore decides how loudly to say it)
         if (!sameWorld)
         {
             _ask = null;
@@ -374,7 +375,7 @@ public sealed partial class BookingViewModel : ObservableObject
         else if (DateOnly.FromDateTime(NewEventDate) <= world.CurrentDate)
         {
             NewEventDate = today.AddDays(21);
-            dropped.Add($"the planned date had passed, so it moved to {NewEventDate:d MMM yyyy}");
+            dateMoved = $"the planned date had passed, so it moved to {NewEventDate:d MMM yyyy}";
         }
 
         _quiet = true;
@@ -406,7 +407,7 @@ public sealed partial class BookingViewModel : ObservableObject
         }
         finally { _quiet = false; }
 
-        Restore(keep, dropped);
+        Restore(keep, dropped, dateMoved);
     }
 
     /// <summary>The player's picks on this screen, by id — never the row objects, which every refresh rebuilds.</summary>
@@ -419,12 +420,20 @@ public sealed partial class BookingViewModel : ObservableObject
         _blue?.Id, _blue is null ? null : _world?.Get(_blue.Id)?.FullName,
         _rounds, _isTitle);
 
-    private void Restore(Picks? keep, List<string> dropped)
+    private void Restore(Picks? keep, List<string> dropped, string? dateMoved = null)
     {
         // The event: the same card if it's still scheduled, else the next one up.
         var ev = keep?.Event is { } eid ? UpcomingEvents.FirstOrDefault(r => r.Model.Id == eid) : null;
+        // A card that left the schedule because it RAN is the expected outcome, not a warning:
+        // say it's in the books and move to whatever's next. Only a card that vanished another
+        // way (cancelled, removed) goes in the list of things that changed.
+        string? finished = null;
         if (keep?.Event is { } gone && ev is null)
-            dropped.Add($"{_world?.Get(gone)?.Name ?? "the card you had open"} is no longer on your schedule");
+        {
+            var goneEvent = _world?.Get(gone);
+            if (goneEvent?.Status == EventStatus.Completed) finished = goneEvent.Name;
+            else dropped.Add($"{goneEvent?.Name ?? "the card you had open"} is no longer on your schedule");
+        }
         ev ??= UpcomingEvents.FirstOrDefault();
         bool eventChanged = keep?.Event is { } was && ev?.Model.Id != was;
         _selectedEvent = ev;
@@ -441,25 +450,46 @@ public sealed partial class BookingViewModel : ObservableObject
         if (keep.Division is { } div && !Divisions.Contains(div))
             dropped.Add($"you no longer have anyone at {div}");
 
+        // Corners picked for a card that has since RUN going missing is that card's own consequence, not
+        // news: they go back quietly if the next card can take them, and drop without a word if not.
+        var corners = new List<string>();
         if (keep.Red is { } rid && SelectedEvent is not null)
         {
             var red = RedOptions.FirstOrDefault(o => o.Id == rid);
             if (red is not null) SelectedRed = red;
-            else dropped.Add($"{keep.RedName ?? "your red corner"} is no longer available for this card");
+            else corners.Add($"{keep.RedName ?? "your red corner"} is no longer available for this card");
         }
         if (keep.Blue is { } bid2 && SelectedRed is not null)
         {
             var blue = BlueOptions.FirstOrDefault(o => o.Id == bid2);
             if (blue is not null) SelectedBlue = blue;
-            else dropped.Add($"{keep.BlueName ?? "your blue corner"} is no longer available for this card");
+            else corners.Add($"{keep.BlueName ?? "your blue corner"} is no longer available for this card");
         }
         // The appraisal re-derives the title box from the pairing; the player's
         // own tick and round count go back on top of it (Add Bout still checks them).
         if (SelectedRed is not null && SelectedBlue is not null) IsTitleBout = keep.Title;
         if (RoundsOptions.Contains(keep.Rounds) && !_houseRulesMoved) SelectedRounds = keep.Rounds;
 
-        if (dropped.Count > 0)
-            Err("Things changed since you last looked: " + string.Join("; ", dropped) + ".");
+        if (finished is null)
+        {
+            // No card ran: everything that moved is a change to flag, as it always was.
+            if (dateMoved is not null) dropped.Insert(0, dateMoved);
+            dropped.AddRange(corners);
+            if (dropped.Count > 0)
+                Err("Things changed since you last looked: " + string.Join("; ", dropped) + ".");
+        }
+        else
+        {
+            // The open card ran. That's the news, in the normal voice; the plan form's routine date
+            // roll-over is a neutral aside. Only a real surprise (a card cancelled, a division emptied)
+            // still goes red.
+            string done = $"{finished} is in the books. ";
+            string aside = dateMoved is null ? "" : $" The plan form's date moved on to {NewEventDate:d MMM yyyy}.";
+            if (dropped.Count > 0)
+                Err(done + "Things changed since you last looked: " + string.Join("; ", dropped) + "." + aside);
+            else
+                Ok(done + (ev is not null ? $"Next up: {ev.Model.Name}." : "Plan the next one.") + aside);
+        }
         AfterRestore();
     }
 

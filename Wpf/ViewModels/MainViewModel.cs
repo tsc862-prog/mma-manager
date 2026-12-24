@@ -206,6 +206,20 @@ public sealed partial class MainViewModel : ObservableObject
                 MessageWindow.Ask(heading, body, detail, confirm, keep: "Not yet");
     }
 
+    /// <summary>The Inbox, open on the letter one desk decision came in (the plain Inbox when there is none).</summary>
+    public void OpenDecisionLetter(int decisionId)
+    {
+        if (_world?.Decisions.FirstOrDefault(d => d.Id == decisionId) is { } d) Mail.OpenDecision(_world, d);
+        NavigateTo(Tab.Inbox);
+    }
+
+    /// <summary>The Inbox, open on one letter.</summary>
+    public void OpenLetter(MailMessage message)
+    {
+        if (_world is not null) Mail.OpenLetter(_world, message);
+        NavigateTo(Tab.Inbox);
+    }
+
     /// <summary>
     /// The briefing's doors are the app's own: the card desk, a profile, an event
     /// page, contract talks, the desk's decisions and fight night's two buttons.
@@ -225,6 +239,8 @@ public sealed partial class MainViewModel : ObservableObject
         };
         Briefing.OpenFighter = OpenFighter;
         Briefing.OpenEvent = id => OpenEventCommand.Execute(id);
+        Briefing.OpenDecisionLetter = OpenDecisionLetter;
+        Briefing.OpenLetter = OpenLetter;
         Briefing.Close = () =>
         {
             if (Desktop.Windows.FirstOrDefault(w => w.Spec.Id == "briefing") is { } win) Desktop.Close(win);
