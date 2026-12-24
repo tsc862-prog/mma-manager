@@ -11,10 +11,11 @@ public partial class MainWindow : Window
     {
         Shell.DisplayPreferences.Current.Initialize();
         InitializeComponent();
+        Shell.DisplayPreferences.Zoom(RootGrid);   // the text size: the whole desk zooms with it
         DataContext = new MainViewModel();
     }
 
-    // The desk's size, so new app windows open no bigger than the screen they land on.
+    // The desk's size (inside the text-size zoom), so new app windows open to fit the screen they land on.
     private void OnDesktopSizeChanged(object sender, SizeChangedEventArgs e)
     {
         if (DataContext is MainViewModel vm) vm.Desktop.Area = e.NewSize;

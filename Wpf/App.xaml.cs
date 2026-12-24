@@ -108,6 +108,15 @@ public partial class App : Application
             return;
         }
 
+        // What a new player sees on a whole monitor, out of the box (ReadableHarness says how).
+        if (e.Args.Contains("--renderreadable"))
+        {
+            try { ReadableHarness.Run(e.Args); }
+            catch (Exception ex) { Console.WriteLine("RENDERREADABLE FAIL: " + ex); Environment.Exit(1); }
+            Environment.Exit(0);
+            return;
+        }
+
         // Offscreen screenshot of the START SCREEN (the interactive front door):
         // `MmaManager.Wpf --renderstart <path>`.
         if (e.Args.Contains("--renderstart"))

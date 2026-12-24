@@ -9,6 +9,9 @@ public partial class NegotiationWindow : Window
     public NegotiationWindow()
     {
         InitializeComponent();
+        // Its content zooms with the text size, and the window opens to suit the screen.
+        if (Content is FrameworkElement root) Shell.DisplayPreferences.Zoom(root);
+        Shell.ScreenArea.FitBigWindow(this, 1360, 880);
         DataContextChanged += (_, e) =>
         {
             if (e.NewValue is not NegotiationViewModel vm) return;

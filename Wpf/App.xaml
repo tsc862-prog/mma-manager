@@ -41,6 +41,13 @@
         <!-- bool (is she a woman) -> the ConverterParameter text with he/his/him turned to she/her. -->
         <mvvm:Pronouns x:Key="Pronouns" />
 
+        <!-- The text-size zoom (DisplayPreferences sets it; this is the fallback before it does). Windows'
+             roots take it; tooltips and popups are windows of their own, so they take it themselves. -->
+        <ScaleTransform x:Key="UiScale" ScaleX="1" ScaleY="1" />
+        <Style TargetType="ToolTip">
+            <Setter Property="LayoutTransform" Value="{DynamicResource UiScale}" />
+        </Style>
+
         <!-- ================= Text ================= -->
         <Style TargetType="TextBlock">
             <Setter Property="Foreground" Value="{StaticResource TextPrimary}" />
@@ -405,8 +412,10 @@
                             <ContentPresenter Content="{TemplateBinding SelectionBoxItem}" ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}"
                                               Margin="8,0,24,0" VerticalAlignment="Center" IsHitTestVisible="False" />
                             <Popup IsOpen="{TemplateBinding IsDropDownOpen}" Placement="Bottom" AllowsTransparency="True" Focusable="False" PopupAnimation="Slide">
+                                <!-- (a popup is its own window: it zooms with the text size by itself) -->
                                 <Border Background="{StaticResource Surface}" BorderBrush="{StaticResource BorderStrong}" BorderThickness="1"
-                                        MinWidth="{Binding ActualWidth, RelativeSource={RelativeSource TemplatedParent}}" MaxHeight="320">
+                                        MinWidth="{Binding ActualWidth, RelativeSource={RelativeSource TemplatedParent}}" MaxHeight="320"
+                                        LayoutTransform="{DynamicResource UiScale}">
                                     <ScrollViewer><ItemsPresenter /></ScrollViewer>
                                 </Border>
                             </Popup>

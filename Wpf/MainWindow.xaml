@@ -4,7 +4,7 @@
         xmlns:mvvm="clr-namespace:MmaManager.Wpf.Mvvm"
         xmlns:views="clr-namespace:MmaManager.Wpf.Views"
         xmlns:shell="clr-namespace:MmaManager.Wpf.Shell"
-        Title="{Binding Title}" Height="860" Width="1520"
+        Title="{Binding Title}" Height="860" Width="1520" WindowState="Maximized"
         WindowStartupLocation="CenterScreen">
     <Grid x:Name="RootGrid" Background="{StaticResource Bg}">
 
@@ -40,6 +40,34 @@
                         </ControlTemplate>
                     </Setter.Value>
                 </Setter>
+            </Style>
+            <!-- Start-menu text-size choice: a small pill, gold when it is the size in use (Tag = true) -->
+            <Style x:Key="TextSizeChoice" TargetType="Button">
+                <Setter Property="Cursor" Value="Hand" />
+                <Setter Property="Foreground" Value="{StaticResource TextSecondary}" />
+                <Setter Property="BorderBrush" Value="{StaticResource Border}" />
+                <Setter Property="Margin" Value="4,0,0,0" />
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="Button">
+                            <Border x:Name="b" Background="{StaticResource SurfaceAlt}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1"
+                                    CornerRadius="10" Width="34" Height="26">
+                                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                            </Border>
+                            <ControlTemplate.Triggers>
+                                <Trigger Property="IsMouseOver" Value="True">
+                                    <Setter TargetName="b" Property="Background" Value="{StaticResource Hover}" />
+                                </Trigger>
+                            </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+                <Style.Triggers>
+                    <DataTrigger Binding="{Binding Tag, RelativeSource={RelativeSource Self}}" Value="True">
+                        <Setter Property="BorderBrush" Value="{StaticResource Gold}" />
+                        <Setter Property="Foreground" Value="{StaticResource Gold}" />
+                    </DataTrigger>
+                </Style.Triggers>
             </Style>
             <!-- Desktop icon -->
             <Style x:Key="DesktopIcon" TargetType="Button">
@@ -134,7 +162,8 @@
                 </ToggleButton>
                 <Popup IsOpen="{Binding IsChecked, ElementName=StartToggle, Mode=TwoWay}" StaysOpen="False"
                        PlacementTarget="{Binding ElementName=StartToggle}" Placement="Top" AllowsTransparency="True" PopupAnimation="Slide">
-                    <Border Background="{StaticResource Surface}" BorderBrush="{StaticResource BorderStrong}" BorderThickness="1" CornerRadius="6" Width="300" Margin="0,0,0,6">
+                    <Border Background="{StaticResource Surface}" BorderBrush="{StaticResource BorderStrong}" BorderThickness="1" CornerRadius="6" Width="300" Margin="0,0,0,6"
+                            LayoutTransform="{DynamicResource UiScale}">
                         <Grid Margin="8" PreviewMouseUp="CloseStartMenu">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*" />
@@ -166,6 +195,16 @@
                                 <Button Style="{StaticResource MenuEntry}" Command="{Binding NewGameCommand}" Content="New Game" />
                                 <Button Style="{StaticResource MenuEntry}" Command="{Binding SaveCommand}" Content="Save" />
                                 <Button Style="{StaticResource MenuEntry}" Command="{Binding LoadCommand}" Content="Load" />
+                                <!-- Text size: the whole desk (and fight night, the Table) zooms with it; kept per machine -->
+                                <TextBlock Text="{Binding Display.TextSize, StringFormat=TEXT SIZE  {0}%}" FontSize="10" FontWeight="Bold" Foreground="{StaticResource TextMuted}" Margin="10,8,0,4" />
+                                <StackPanel Orientation="Horizontal" Margin="6,0,0,6">
+                                    <Button Style="{StaticResource TextSizeChoice}" Content="A" FontSize="11" ToolTip="Text size 100%" Tag="{Binding Display.IsText100}"
+                                            Command="{Binding Display.SetTextSizeCommand}" CommandParameter="100" />
+                                    <Button Style="{StaticResource TextSizeChoice}" Content="A" FontSize="13.5" ToolTip="Text size 115%" Tag="{Binding Display.IsText115}"
+                                            Command="{Binding Display.SetTextSizeCommand}" CommandParameter="115" />
+                                    <Button Style="{StaticResource TextSizeChoice}" Content="A" FontSize="16" ToolTip="Text size 130%" Tag="{Binding Display.IsText130}"
+                                            Command="{Binding Display.SetTextSizeCommand}" CommandParameter="130" />
+                                </StackPanel>
                                 <Button Style="{StaticResource MenuEntry}" Command="{Binding ExitCommand}">
                                     <TextBlock Text="Quit" Foreground="{StaticResource Negative}" />
                                 </Button>

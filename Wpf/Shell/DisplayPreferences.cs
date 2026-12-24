@@ -1,6 +1,7 @@
 using System.IO;
 using System.Text.Json;
 using System.Windows;
+using System.Windows.Media;
 using MmaManager.Wpf.Mvvm;
 using MmaManager.Wpf.ViewModels;
 
@@ -19,8 +20,20 @@ public sealed class DisplayPreferences : ObservableObject
     public int TextSize
     {
         get => _textSize;
-        set { if (TextSizes.Contains(value) && Set(ref _textSize, value)) { Apply(); Save(); } }
+        set
+        {
+            if (!TextSizes.Contains(value) || !Set(ref _textSize, value)) return;
+            Apply();
+            Save();
+            OnPropertyChanged(nameof(IsText100));
+            OnPropertyChanged(nameof(IsText115));
+            OnPropertyChanged(nameof(IsText130));
+        }
     }
+    // Which size is in use, for the start menu's choice row.
+    public bool IsText100 => _textSize == 100;
+    public bool IsText115 => _textSize == 115;
+    public bool IsText130 => _textSize == 130;
     public string Density
     {
         get => _density;
@@ -35,33 +48,60 @@ public sealed class DisplayPreferences : ObservableObject
     }
     public void Initialize()
     {
+        bool chosen = false;
         if (!MainViewModel.HeadlessAutoBoot)
             try
             {
                 if (File.Exists(SettingsPath) && JsonSerializer.Deserialize<Settings>(File.ReadAllText(SettingsPath)) is { } s)
                 {
-                    if (TextSizes.Contains(s.TextSize)) _textSize = s.TextSize;
+                    if (TextSizes.Contains(s.TextSize)) { _textSize = s.TextSize; chosen = true; }
                     if (Densities.Contains(s.Density)) _density = s.Density;
                     _quietBriefing = s.QuietBriefing ?? true;
                 }
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException) { }
+        // Nothing chosen on this machine: size to the screen. (Harness renders stay at 100% unless
+        // they say which screen they are drawing, so every other review render is unchanged.)
+        if (!chosen && (!MainViewModel.HeadlessAutoBoot || ScreenArea.Override is not null))
+            _textSize = DefaultFor(ScreenArea.Work);
         Apply();
     }
+
+    /// <summary>
+    /// The out-of-the-box size for a screen's work area (in device-independent pixels, so Windows'
+    /// own scaling is already in it): 130% on a 1440p-class desk, 115% on a 1080p one, 100% below
+    /// (a 1366 x 768 laptop, or 1080p already scaled up by Windows).
+    /// </summary>
+    public static int DefaultFor(Rect work) => work.Height >= 1300 && work.Width >= 2200 ? 130
+        : work.Height >= 980 && work.Width >= 1700 ? 115
+        : 100;
     private void Apply()
     {
         if (Application.Current is not { } app) return;
         double scale = TextSize / 100.0;
-        // Explicit XAML sizes also use these resources, so headings, tables and
-        // supporting text all respond without scaling portraits or windows.
-        double[] sizes = [9, 10, 10.5, 11, 11.5, 12, 12.5, 13, 13.5, 14, 15, 16, 17, 18, 19, 20, 21, 22, 24, 26, 28, 30, 32, 34, 36, 38, 40, 42, 44, 48, 52, 56, 60, 64, 72];
-        foreach (double size in sizes)
-            app.Resources["Font" + size.ToString(System.Globalization.CultureInfo.InvariantCulture).Replace('.', '_')] = size * scale;
-        app.Resources["BodyFontSize"] = 13.0 * scale;
-        app.Resources["TableRowHeight"] = (Density == "Compact" ? 25.0 : 33.0) * scale;
-        app.Resources["FightRowHeight"] = (Density == "Compact" ? 54.0 : 68.0) * scale;
+        // The size is a zoom on the whole window's content (main desk, fight night, the Table):
+        // every screen sizes its text with literal values, so scaling the content is what makes
+        // all of it - text, the pictures beside it, the spacing between - grow together, as
+        // Windows' own display scaling would. Windows and the desk are measured inside the zoom.
+        var zoom = new ScaleTransform(scale, scale);
+        zoom.Freeze();
+        app.Resources["UiScale"] = zoom;
+        app.Resources["BodyFontSize"] = 13.0;
+        app.Resources["TableRowHeight"] = Density == "Compact" ? 25.0 : 33.0;
+        app.Resources["FightRowHeight"] = Density == "Compact" ? 54.0 : 68.0;
         app.Resources["ItemPadding"] = new Thickness(6, Density == "Compact" ? 3 : 7, 6, Density == "Compact" ? 3 : 7);
     }
+
+    /// <summary>Pick a text size (the start menu's Text size row).</summary>
+    public System.Windows.Input.ICommand SetTextSizeCommand => _setTextSize ??= new RelayCommand<object>(o =>
+    {
+        if (int.TryParse(o?.ToString(), out int size)) TextSize = size;
+    });
+    private System.Windows.Input.ICommand? _setTextSize;
+
+    /// <summary>Make a window's content follow the text size (its root element zooms with it).</summary>
+    public static void Zoom(FrameworkElement root) => root.SetResourceReference(FrameworkElement.LayoutTransformProperty, "UiScale");
+
     private sealed record Settings(int TextSize, string Density, bool? QuietBriefing = null);
     private void Save()
     {
