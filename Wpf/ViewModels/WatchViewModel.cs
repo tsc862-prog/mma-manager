@@ -93,11 +93,15 @@ public sealed class WatchViewModel : ObservableObject
         _timer.Tick += (_, _) => Reveal();
         PlayPauseCommand = new RelayCommand(TogglePlay, () => _script.Count > 0 && _cursor < _script.Count);
         SkipCommand = new RelayCommand(SkipToEnd, () => _script.Count > 0 && _cursor < _script.Count);
+        NextBoutCommand = new RelayCommand(NextBout, () => _script.Count > 0 && _cursor < _script.Count);
         RestartCommand = new RelayCommand(Restart, () => _script.Count > 0);
     }
 
     public ICommand PlayPauseCommand { get; }
+    /// <summary>Skip to end: the whole card at once.</summary>
     public ICommand SkipCommand { get; }
+    /// <summary>Next bout: finish the bout in the cage and go on from the next walkout (<see cref="NextBout"/>).</summary>
+    public ICommand NextBoutCommand { get; }
     public ICommand RestartCommand { get; }
 
     public string[] Speeds { get; } = { "Slow", "Normal", "Fast" };
@@ -308,9 +312,46 @@ public sealed class WatchViewModel : ObservableObject
         _timer.Start();
     }
 
+    // One timer tick: the next line, or the end of the broadcast.
     private void Reveal()
     {
         if (_cursor >= _script.Count) { _timer.Stop(); IsPlaying = false; return; }
+        RevealLine();
+    }
+
+    /// <summary>
+    /// Next bout: finish the bout in the cage — every line through its result, scorecard and
+    /// running order filled in as if it had played — and leave the broadcast at the next bout's
+    /// walkout, still playing or paused as it was. Between bouts (the cold open, or a result just
+    /// read) it moves on to the next walkout instead. On the last bout it finishes the card.
+    /// </summary>
+    public void NextBout()
+    {
+        if (_cursor >= _script.Count) return;
+        var next = _script[_cursor];
+        if (next.BoutIndex < 0 || next.Kind == "Header")
+        {
+            // Not in a bout: through the next walkout (the cold open's lines on the way).
+            while (_cursor < _script.Count)
+            {
+                var line = RevealLine();
+                if (line.Kind == "Header" && line.BoutIndex >= 0) break;
+            }
+        }
+        else
+        {
+            int bout = next.BoutIndex;
+            while (_cursor < _script.Count && _script[_cursor].BoutIndex == bout)
+                if (RevealLine().Kind == "Result") break;
+        }
+
+        if (_cursor >= _script.Count) { _timer.Stop(); IsPlaying = false; }
+        else if (IsPlaying) { _timer.Stop(); _timer.Start(); }   // a full beat before the next line
+    }
+
+    /// <summary>Show the next script line and keep the cage-side panel and the running order in step with it.</summary>
+    private WatchLine RevealLine()
+    {
         var line = _script[_cursor++];
         Lines.Add(line);
 
@@ -332,6 +373,7 @@ public sealed class WatchViewModel : ObservableObject
         }
 
         if (_cursor >= _script.Count) CardOver = true;   // that's the card — full results sheet
+        return line;
     }
 
     private void TogglePlay()

@@ -59,6 +59,7 @@
 
             <!-- the letters -->
             <ListBox ItemsSource="{Binding Letters}" SelectedItem="{Binding Selected}" BorderThickness="0" Background="Transparent"
+                     SelectionChanged="Letters_SelectionChanged"
                      ItemTemplate="{StaticResource LetterRowTemplate}" ItemContainerStyle="{StaticResource LetterListItem}"
                      ScrollViewer.HorizontalScrollBarVisibility="Disabled" VirtualizingPanel.ScrollUnit="Pixel"
                      VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling" />

@@ -1158,7 +1158,7 @@ public static class MediaService
             if (promo.Id == world.PlayerPromotion)
                 Living.Mail.Post(world, ev.Date, MailCategory.BoardNote, deal.Partner,
                     $"{deal.Partner}: {ev.Name} broke our terms",
-                    $"{string.Join("; ", missed.Select(m => m.Text))}. " +
+                    $"{string.Join("; ", missed.Select(m => DealCompliance.DescribeMiss(world, ev, m.Requirement)))}. " +
                     (deal.Strikes >= StrikeLimit ? "They've torn the deal up."
                         : $"Strike {deal.Strikes} of {StrikeLimit} — they paid reduced rights."));
             if (deal.Strikes >= StrikeLimit)

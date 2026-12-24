@@ -315,7 +315,7 @@ public static class Sponsorships
                 if (promo.Id == world.PlayerPromotion)
                     Living.Mail.Post(world, ev.Date, MailCategory.BoardNote, "Commercial",
                         $"{deal.Partner} is unhappy with {ev.Name}",
-                        $"We missed their terms — {string.Join("; ", missed.Select(m => m.Text))} — so they paid half. " +
+                        $"We missed their terms — {string.Join("; ", missed.Select(m => DealCompliance.DescribeMiss(world, ev, m.Requirement)))} — so they paid half. " +
                         (deal.Strikes >= StrikeLimit ? "That was the last straw: they're walking." :
                          "One more miss and they walk."));
                 if (deal.Strikes >= StrikeLimit)

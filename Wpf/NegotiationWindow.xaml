@@ -184,10 +184,11 @@
                     <WrapPanel>
                         <Button Content="Table the offer" Command="{Binding TableOfferCommand}" Style="{StaticResource Button.Primary}" Margin="0,0,8,8"
                                 ToolTip="{Binding IsWoman, Converter={StaticResource Pronouns}, ConverterParameter='Slide the slip across and hear his answer'}" />
+                        <!-- Commits: writes his number in AND tables it, so he signs on the spot. Soft (a committing action), never Ghost. -->
+                        <Button Content="{Binding IsWoman, Converter={StaticResource Pronouns}, ConverterParameter='Meet his number and sign'}" Command="{Binding MeetTermsCommand}" Style="{StaticResource Button.Soft}" Margin="0,0,8,8"
+                                ToolTip="{Binding IsWoman, Converter={StaticResource Pronouns}, ConverterParameter='Write in his current number and table it. He signs on the spot: the deal is done and the talks close.'}" />
                         <Button Content="Split the difference" Command="{Binding SplitCommand}" Style="{StaticResource Button.Ghost}" Margin="0,0,8,8"
                                 ToolTip="Halve the gap on every money line (doesn't table it yet)" />
-                        <Button Content="{Binding IsWoman, Converter={StaticResource Pronouns}, ConverterParameter='Meet his number'}" Command="{Binding MeetTermsCommand}" Style="{StaticResource Button.Ghost}" Margin="0,0,8,8"
-                                ToolTip="{Binding IsWoman, Converter={StaticResource Pronouns}, ConverterParameter='Write in his current number and table it — he signs on the spot'}" />
                         <Button Content="{Binding PutInWritingText}" Command="{Binding PutInWritingCommand}" Style="{StaticResource Button.Soft}" Margin="0,0,8,8"
                                 Visibility="{Binding CanPutInWriting, Converter={StaticResource BoolToVis}}"
                                 ToolTip="{Binding IsWoman, Converter={StaticResource Pronouns}, ConverterParameter='Lodge this slip as your final offer: he weighs it against their paper, they get one chance to come back, and you hear within the week. Asks first.'}" />

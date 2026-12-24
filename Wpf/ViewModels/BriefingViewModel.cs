@@ -160,6 +160,10 @@ public sealed class BriefingViewModel : ObservableObject
     public Action<int>? OpenCard { get; set; }
     public Action<int>? OpenFighter { get; set; }
     public Action<int>? OpenEvent { get; set; }
+    /// <summary>Opens the Inbox on the letter for one desk decision (by id); plain Inbox when it has none.</summary>
+    public Action<int>? OpenDecisionLetter { get; set; }
+    /// <summary>Opens the Inbox on one letter.</summary>
+    public Action<MailMessage>? OpenLetter { get; set; }
     public Action? Close { get; set; }
     /// <summary>Opens the Open Tryout app (when one is on offer).</summary>
     public Action? OpenTryout { get; set; }
@@ -1219,7 +1223,8 @@ public sealed class BriefingViewModel : ObservableObject
                         Text = DeskCalls.Title(w, d),
                         Detail = days <= 0 ? "Answer due today" : $"Answer by {d.Deadline:d MMM}",
                         Tone = days <= 7 ? CardTone.Bad : CardTone.Warn,
-                        ActionText = "The letter ▸", Command = Do(() => Navigate?.Invoke(Tab.Inbox)),
+                        ActionText = "The letter ▸",
+                        Command = Do(() => { if (OpenDecisionLetter is { } open) open(d.Id); else Navigate?.Invoke(Tab.Inbox); }),
                     });
                     break;
                 }
@@ -1618,7 +1623,9 @@ public sealed class BriefingViewModel : ObservableObject
             {
                 Icon = "Envelope", Picture = who is null ? null : Portraits.Thumb(who, w), Weight = 35,
                 Kicker = $"A LETTER  ·  {m.From}".ToUpperInvariant(), Text = m.Subject, Tone = CardTone.Info,
-                ActionText = "Inbox ▸", Command = Do(() => Navigate?.Invoke(Tab.Inbox)),
+                // This card IS one letter: open that one, not whatever the inbox last showed.
+                ActionText = "The letter ▸",
+                Command = Do(() => { if (OpenLetter is { } open) open(m); else Navigate?.Invoke(Tab.Inbox); }),
             });
         }
 

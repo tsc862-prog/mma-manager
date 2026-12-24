@@ -423,8 +423,16 @@ public sealed partial class BookingViewModel : ObservableObject
     {
         // The event: the same card if it's still scheduled, else the next one up.
         var ev = keep?.Event is { } eid ? UpcomingEvents.FirstOrDefault(r => r.Model.Id == eid) : null;
+        // A card that left the schedule because it RAN is the expected outcome, not a warning:
+        // say it's in the books and move to whatever's next. Only a card that vanished another
+        // way (cancelled, removed) goes in the list of things that changed.
+        string? finished = null;
         if (keep?.Event is { } gone && ev is null)
-            dropped.Add($"{_world?.Get(gone)?.Name ?? "the card you had open"} is no longer on your schedule");
+        {
+            var goneEvent = _world?.Get(gone);
+            if (goneEvent?.Status == EventStatus.Completed) finished = goneEvent.Name;
+            else dropped.Add($"{goneEvent?.Name ?? "the card you had open"} is no longer on your schedule");
+        }
         ev ??= UpcomingEvents.FirstOrDefault();
         bool eventChanged = keep?.Event is { } was && ev?.Model.Id != was;
         _selectedEvent = ev;
@@ -458,8 +466,11 @@ public sealed partial class BookingViewModel : ObservableObject
         if (SelectedRed is not null && SelectedBlue is not null) IsTitleBout = keep.Title;
         if (RoundsOptions.Contains(keep.Rounds) && !_houseRulesMoved) SelectedRounds = keep.Rounds;
 
+        string done = finished is null ? "" : $"{finished} is in the books. ";
         if (dropped.Count > 0)
-            Err("Things changed since you last looked: " + string.Join("; ", dropped) + ".");
+            Err(done + "Things changed since you last looked: " + string.Join("; ", dropped) + ".");
+        else if (finished is not null)
+            Ok(done + (ev is not null ? $"Next up: {ev.Model.Name}." : "Plan the next one."));
         AfterRestore();
     }
 

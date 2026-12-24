@@ -916,10 +916,33 @@ public partial class App : Application
                     }
                 }
                 bk.RunLiveCommand.Execute(null);   // runs the card live (headless: no window opens)
-                vm.Watch.SkipToEnd();              // reveal the whole broadcast for the still image
-                // Land the cage-side panel on a decision if there was one, so the
-                // judges' card is part of the still.
-                if (vm.Watch.BoutWithScorecard is >= 0 and var scored) vm.Watch.ShowBout(scored);
+                if (e.Args.Contains("--nextbout"))
+                {
+                    // `--renderwatch --nextbout <path>`: press Next bout three times from the cold open
+                    // (first walkout; that bout finished; the second walkout) and print what each press left.
+                    var w = vm.Watch;
+                    string State(string step) =>
+                        $"NEXTBOUT {step}: lines={w.Lines.Count} last={w.Lines.LastOrDefault()?.Kind}:{w.Lines.LastOrDefault()?.BoutIndex} "
+                        + $"cage={w.CurrentBout?.RedName} vs {w.CurrentBout?.BlueName} result={w.ShowResult} "
+                        + $"revealedRows={w.CardRows.Count(r => r.Revealed)}/{w.CardRows.Count} cardOver={w.CardOver} playing={w.IsPlaying} "
+                        + $"canNext={w.NextBoutCommand.CanExecute(null)}";
+                    if (e.Args.Contains("--playing")) w.Start();   // (presses keep it playing)
+                    Console.WriteLine(State("start"));
+                    for (int press = 1; press <= 3; press++) { w.NextBout(); Console.WriteLine(State("press " + press)); }
+                    if (e.Args.Contains("--toend"))
+                    {
+                        int guard = 0;
+                        while (w.NextBoutCommand.CanExecute(null) && guard++ < 200) w.NextBout();
+                        Console.WriteLine(State($"after {guard} more"));
+                    }
+                }
+                else
+                {
+                    vm.Watch.SkipToEnd();              // reveal the whole broadcast for the still image
+                    // Land the cage-side panel on a decision if there was one, so the
+                    // judges' card is part of the still.
+                    if (vm.Watch.BoutWithScorecard is >= 0 and var scored) vm.Watch.ShowBout(scored);
+                }
 
                 // The broadcast lives in its own fight-night window now — render that.
                 var watchWin = new WatchWindow { DataContext = vm };
@@ -1287,6 +1310,9 @@ public partial class App : Application
                 Console.WriteLine($"RENDERTABLE {scenario} OK -> {Path.GetFullPath(p)}: {who.FullName} ({mine.Abbreviation}); "
                                   + $"his purse {roomVm.HisPurse}; rival {(roomVm.HasRival ? roomVm.RivalAbbr + " " + roomVm.RivalPurse : "none")}; "
                                   + $"leaning {roomVm.LeaningWords}; status '{roomVm.Status}'; final '{roomVm.FinalLine}'");
+                // The one-click close says it signs, for him and for her.
+                Console.WriteLine("RENDERTABLE meet button: '" + Mvvm.Pronouns.For(false, "Meet his number and sign") + "' / '"
+                                  + Mvvm.Pronouns.For(true, "Meet his number and sign") + "'");
                 roomWin.Close();
             }
             catch (Exception ex) { Console.WriteLine("RENDERTABLE FAIL: " + ex); }
@@ -2137,6 +2163,49 @@ public partial class App : Application
                     };
                     vm.Mail.Selected = letter;
                     Console.WriteLine($"RENDERAPP letter from {who}: '{letter?.Subject}' from {letter?.Sender} ({letter?.SenderRole}); face {letter?.HasPicture}, brand '{letter?.Brand}', offer brand '{letter?.OfferBrand}'");
+                    Layout();
+                }
+                // --ranshow (book): put a card on (one bout per division, as --renderwatch does) if there is none, go on
+                // a week at a time until the card the desk has open has run, and show the desk then.
+                if (e.Args.Contains("--ranshow") && vm.Booking.UpcomingEvents.Count == 0)
+                {
+                    var rb = vm.Booking;
+                    rb.NewEventCommand.Execute(null);
+                    foreach (var div in rb.Divisions.ToList())
+                    {
+                        rb.SelectedDivision = div;
+                        if (rb.RedOptions.Count == 0) continue;
+                        rb.SelectedRed = rb.RedOptions[0];
+                        if (rb.BlueOptions.Count > 0) { rb.SelectedBlue = rb.BlueOptions[0]; rb.AddBoutCommand.Execute(null); }
+                    }
+                }
+                if (e.Args.Contains("--ranshow") && vm.Booking.SelectedEvent?.Model is { } shown)
+                {
+                    var sid = shown.Id;
+                    for (int wk = 0; wk < 26 && vm.LiveWorld!.Get(sid)?.Status != MmaManager.Core.Model.EventStatus.Completed; wk++)
+                        if (vm.IsFightNight) vm.SimTonightCommand.Execute(null); else vm.AdvanceWeekCommand.Execute(null);
+                    vm.NavigateTo(Tab.BookEvent);   // (fight night brings the results forward: the desk back on top)
+                    Console.WriteLine($"RENDERAPP after {shown.Name} ran: error={vm.Booking.StatusIsError} status='{vm.Booking.Status}'");
+                    foreach (var m in vm.LiveWorld!.Mail.Where(m => m.AboutEvent == sid || m.Subject.Contains(shown.Name)))
+                        Console.WriteLine($"RENDERAPP mail '{m.Subject}': {m.Body}");
+                    Layout();
+                }
+                // --decisionletter: park the inbox on the Digest, then follow "The letter ▸" for the first pending desk call.
+                if (e.Args.Contains("--decisionletter"))
+                {
+                    var lw = vm.LiveWorld!;
+                    int weeks = 0;
+                    while (!lw.Decisions.Any(d => d.State == MmaManager.Core.Model.DecisionState.Pending
+                                                  && d.Kind != MmaManager.Core.Model.DecisionKind.RivalOffer) && weeks++ < 60)
+                    { vm.AdvanceWeekCommand.Execute(null); if (vm.IsFightNight) vm.SimTonightCommand.Execute(null); }
+                    var call = lw.Decisions.First(d => d.State == MmaManager.Core.Model.DecisionState.Pending && d.Kind != MmaManager.Core.Model.DecisionKind.RivalOffer);
+                    vm.Mail.Attach(lw);
+                    vm.Mail.ShowFolder(MailFolder.Digest);
+                    vm.Mail.Selected = vm.Mail.Letters.FirstOrDefault();
+                    vm.OpenDecisionLetter(call.Id);
+                    Console.WriteLine($"RENDERAPP decision letter (after {weeks} weeks): call {call.Kind} made {call.Created:d MMM} '{call.Detail[..Math.Min(60, call.Detail.Length)]}'; "
+                                      + $"opens '{vm.Mail.Selected?.Subject}' in {vm.Mail.FolderKey}; "
+                                      + $"matches {ReferenceEquals(vm.Mail.Selected?.Model, MailViewModel.LetterFor(lw, call))}");
                     Layout();
                 }
                 if (e.Args.Contains("--letter"))
@@ -3359,6 +3428,24 @@ public partial class App : Application
                     if (!capped) throw new InvalidOperationException("Fighters does not say how many are shown of how many match");
                 }
 
+                // Booking: the card the desk has open RUNS. That is the expected outcome, said plainly
+                // ("is in the books"), never the red "no longer on your schedule" of a card that vanished.
+                if (bk.SelectedEvent?.Model is { } openCard)
+                {
+                    var openId = openCard.Id;
+                    string openName = openCard.Name;
+                    bool ran = false;
+                    for (int wk = 0; !ran && wk < 26; wk++)
+                    {
+                        if (vm.IsFightNight) vm.SimTonightCommand.Execute(null); else vm.AdvanceWeekCommand.Execute(null);
+                        ran = vm.LiveWorld!.Get(openId)?.Status == MmaManager.Core.Model.EventStatus.Completed;
+                        if (!ran && bk.SelectedEvent?.Model.Id != openId) bk.SelectEvent(openId);   // (keep it the one open)
+                    }
+                    Console.WriteLine($"Booking after {openName} ran ({ran}): error={bk.StatusIsError} status='{bk.Status}'");
+                    if (ran && (bk.Status.Contains($"{openName} is no longer on your schedule") || !bk.Status.Contains($"{openName} is in the books")))
+                        throw new InvalidOperationException("the desk did not report a finished show as in the books");
+                }
+
                 // Inbox: a desk decision is answered from inside its letter, through the desk's own command.
                 {
                     LetterModel? FindDecisionLetter() => vm.Mail.Letters.Concat(Enumerable.Empty<LetterModel>())
@@ -3371,6 +3458,34 @@ public partial class App : Application
                     var pass = letter.Actions.First(a => a.Text == "Pass");
                     var decision = (MmaManager.Core.Model.Decision)pass.Parameter!;
                     var message = letter.Model;
+
+                    // "The letter ▸" opens THIS decision's letter, not whatever the inbox last showed: park the
+                    // inbox on another folder and another letter, then follow the link (the briefing's own card
+                    // when the briefing lists it, else the same door the briefing is wired to).
+                    {
+                        vm.Mail.ShowFolder(MailFolder.Digest);
+                        if (vm.Mail.Letters.FirstOrDefault(l => !ReferenceEquals(l.Model, message)) is { } other) vm.Mail.Selected = other;
+                        vm.Briefing.Attach(vm.LiveWorld!);
+                        var card = vm.Briefing.Waiting.FirstOrDefault(i => i.ActionText == "The letter ▸"
+                            && i.Text == MmaManager.Wpf.ViewModels.DeskCalls.Title(vm.LiveWorld!, decision));
+                        if (card?.Command is { } go) go.Execute(null);
+                        else
+                        {
+                            Console.WriteLine($"(briefing lists {vm.Briefing.Waiting.Count} waiting: {string.Join(" | ", vm.Briefing.Waiting.Select(i => i.Text + " / " + i.ActionText))})");
+                            vm.OpenDecisionLetter(decision.Id);
+                        }
+                        var open = vm.Mail.Selected;
+                        bool right = ReferenceEquals(open?.Model, message);
+                        bool listed = vm.Mail.Letters.Any(l => ReferenceEquals(l.Model, message));
+                        bool inboxUp = vm.Desktop.Windows.Any(w => w.Spec.Id == "inbox");
+                        Console.WriteLine($"The letter link ({(card is null ? "MainViewModel door" : "briefing card")}): opens '{open?.Subject}' -> right letter {right}, " +
+                                          $"in the shown folder ({vm.Mail.FolderKey}) {listed}, inbox open {inboxUp}, read {message.Read}");
+                        if (!right || !listed || !inboxUp) throw new InvalidOperationException("\"The letter\" did not open the decision's own letter");
+                        vm.Mail.ShowFolder(MailFolder.Everything);
+                        letter = vm.Mail.Letters.First(l => ReferenceEquals(l.Model, message));
+                        pass = letter.Actions.First(a => a.Text == "Pass");
+                    }
+
                     vm.Mail.Selected = letter;
                     pass.Command.Execute(pass.Parameter);
                     bool resolved = !vm.LiveWorld!.Decisions.Any(d => ReferenceEquals(d, decision) && d.State == MmaManager.Core.Model.DecisionState.Pending);

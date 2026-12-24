@@ -56,7 +56,10 @@
                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
                     <ComboBox Width="90" ItemsSource="{Binding Speeds}" SelectedItem="{Binding Speed}" Margin="0,0,10,0" />
                     <Button Content="{Binding PlayLabel}" Command="{Binding PlayPauseCommand}" Width="70" />
-                    <Button Content="Skip" Command="{Binding SkipCommand}" Margin="6,0,0,0" />
+                    <Button Content="Next bout" Command="{Binding NextBoutCommand}" Margin="6,0,0,0"
+                            ToolTip="Finish the bout in the cage (result and scorecard in) and carry on from the next walkout" />
+                    <Button Content="Skip to end" Command="{Binding SkipCommand}" Margin="6,0,0,0"
+                            ToolTip="Reveal the whole card at once" />
                     <Button Content="Restart" Command="{Binding RestartCommand}" Margin="6,0,0,0" />
                 </StackPanel>
                 <TextBlock Text="{Binding Title}" FontWeight="Bold" FontSize="15" VerticalAlignment="Center" Foreground="{DynamicResource OrgAccent}" />

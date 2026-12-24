@@ -236,8 +236,10 @@ public static class Standing
 
         Living.Mail.Post(world, ev.Date, MailCategory.BoardNote, "The Board",
             $"Show report: {ev.Name} — prestige {(delta >= 0 ? "+" : "")}{delta:0.0}",
-            $"The card averaged {MatchRating.Stars((int)Math.Round(avgRating))} in {housing}{stars}. " +
-            $"Show quality {quality:0} against the bar at our level ({bar:0}). {verdict}",
+            // The fights' own average is a number here too (the figure a sponsor's rating clause reads), and the
+            // show-quality line says it is a blend, so the two read as the different things they are.
+            $"The card averaged {MatchRating.Stars((int)Math.Round(avgRating))} (fight rating {MmaManager.Core.Sim.Finance.DealCompliance.RatingText(avgRating)}) in {housing}{stars}. " +
+            $"Show quality (the fights, the house and the names on top, taken together) came to {quality:0} against the bar at our level ({bar:0}). {verdict}",
             aboutEvent: ev.Id);
     }
 }
