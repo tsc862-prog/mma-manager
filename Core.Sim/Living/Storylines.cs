@@ -140,34 +140,56 @@ public static class Storylines
             return false;
         }
 
-        if (sub.Contract is null)
+        if (sub.Contract is null) SignStandIn(world, ev, sub, date);
+
+        var replacement = StandInBout(world, ev, fight, outId, sub, out bool champOut, out bool beltStaysOn);
+        ev.Card[ev.Card.IndexOf(fight)] = replacement;
+        LocalCircuit.YieldTo(world, new[] { sub.Id });   // the short-notice call beats a club card
+        booked.Add(sub.Id);
+
+        if (loud || Newsworthy(world, ev, replacement))
+            PostStandInNews(world, ev, fight, sub, outName, cause.StartsWith("Injured") ? "" : reason + ". ", champOut, beltStaysOn, date);
+        return true;
+    }
+
+    /// <summary>
+    /// A free agent takes the short-notice call at a premium — the phone call that makes careers: a one-fight,
+    /// non-exclusive deal at <see cref="StandInPrice"/> (rounded to the hundred). Shared by the AI's save and the
+    /// player's fight-night stand-in. Draws nothing.
+    /// </summary>
+    internal static void SignStandIn(World world, Event ev, Fighter sub, DateOnly date)
+    {
+        ContractLifecycle.Sign(world, sub, new ContractOffer
         {
-            // A free agent takes the short-notice call at a premium — the
-            // phone call that makes careers.
-            Contracts.OriginsMarket? read = null;
-            decimal price = world.Get(ev.Promotion) is { } host
-                ? StandInPrice(world, host, sub, new FighterValuation(), ref read)
-                : new FighterValuation().Evaluate(world, sub).AskingPurse.Amount * 1.25m;
-            ContractLifecycle.Sign(world, sub, new ContractOffer
-            {
-                Fighter = sub.Id, Promotion = ev.Promotion,
-                PursePerFight = new Money(Math.Round(price / 100m) * 100m),
-                Fights = 1, Exclusive = false,
-            }, date);
-        }
+            Fighter = sub.Id, Promotion = ev.Promotion,
+            PursePerFight = StandInPurse(world, ev, sub),
+            Fights = 1, Exclusive = false,
+        }, date);
+    }
 
-        // The belt is the champion's to defend: if he's the one out — or has
-        // already walked away from it — it comes off the card.
-        var belt = fight.IsTitleFight && fight.Title is { } tid ? world.Get(tid) : null;
-        bool champOut = belt is not null && (belt.CurrentChampion == outId || belt.CurrentChampion is null && belt.Lineage.LastOrDefault()?.Champion == outId);
-        bool subRanked = world.Get(ev.Promotion) is { } promo
-            && promo.Divisions.Any(d => d.Matches(sub) && d.Rankings.Take(8).Contains(sub.Id));
-        // ...and it stays on only while the man left in the bout still holds it
-        // (or it is vacant): a belt that changed hands elsewhere comes off.
-        bool holderStays = belt is not null && (belt.CurrentChampion is null || belt.CurrentChampion == stayId);
-        bool beltStaysOn = fight.IsTitleFight && !champOut && subRanked && holderStays;
+    /// <summary>What <see cref="SignStandIn"/> would pay this free agent for the night (read-only, draw-free).</summary>
+    internal static Money StandInPurse(World world, Event ev, Fighter sub)
+    {
+        Contracts.OriginsMarket? read = null;
+        decimal price = world.Get(ev.Promotion) is { } host
+            ? StandInPrice(world, host, sub, new FighterValuation(), ref read)
+            : new FighterValuation().Evaluate(world, sub).AskingPurse.Amount * 1.25m;
+        return new Money(Math.Round(price / 100m) * 100m);
+    }
 
-        var replacement = new Fight
+    /// <summary>
+    /// The bout a stand-in makes of <paramref name="fight"/> with <paramref name="sub"/> in the corner
+    /// <paramref name="outId"/> left (a new fight id; nothing else changes). The belt is the champion's to defend:
+    /// if he's the one out — or has already walked away from it — it comes off the card (<paramref name="champOut"/>);
+    /// a challenger's stand-in keeps it on the line only if he's ranked (top 8 of a division he matches) and the man
+    /// left in the bout still holds it or it is vacant (<paramref name="beltStaysOn"/>). Shared by the AI's save and
+    /// the player's fight-night stand-in, so both follow one rule.
+    /// </summary>
+    internal static Fight StandInBout(World world, Event ev, Fight fight, FighterId outId, Fighter sub,
+        out bool champOut, out bool beltStaysOn)
+    {
+        (champOut, beltStaysOn) = BeltRule(world, ev, fight, outId, sub, Ranked(world, ev, sub));
+        return new Fight
         {
             Id = world.NewFightId(),
             RedCorner = fight.RedCorner == outId ? sub.Id : fight.RedCorner,
@@ -178,19 +200,33 @@ public static class Storylines
             IsTitleFight = beltStaysOn,
             Title = beltStaysOn ? fight.Title : null,
         };
-        ev.Card[ev.Card.IndexOf(fight)] = replacement;
-        LocalCircuit.YieldTo(world, new[] { sub.Id });   // the short-notice call beats a club card
-        booked.Add(sub.Id);
-
-        if (loud || Newsworthy(world, ev, replacement))
-            News.Post(world, date, NewsCategory.Withdrawal,
-                $"{sub.FullName} steps in for {outName} at {ev.Name}",
-                (cause.StartsWith("Injured") ? "" : reason + ". ")
-                + (champOut ? "The champion is out and the belt is off the card — the show goes on. "
-                    : fight.IsTitleFight && !beltStaysOn ? "The title leaves the line with the challenger — the stand-in fights for pride and position. "
-                    : "") + "Short notice, full danger.", ev.Promotion);
-        return true;
     }
+
+    /// <summary>Is this man a ranked name at the house (top 8 of a division he matches)? The stand-in belt rule's test.</summary>
+    internal static bool Ranked(World world, Event ev, Fighter sub) =>
+        world.Get(ev.Promotion) is { } promo
+        && promo.Divisions.Any(d => d.Matches(sub) && d.Rankings.Take(8).Contains(sub.Id));
+
+    /// <summary>The stand-in belt rule (see <see cref="StandInBout"/>), given whether the stand-in is ranked. Read-only.</summary>
+    internal static (bool ChampOut, bool BeltStaysOn) BeltRule(World world, Event ev, Fight fight, FighterId outId, Fighter sub, bool subRanked)
+    {
+        var stayId = fight.RedCorner == outId ? fight.BlueCorner : fight.RedCorner;
+        var belt = fight.IsTitleFight && fight.Title is { } tid ? world.Get(tid) : null;
+        bool champOut = belt is not null && (belt.CurrentChampion == outId || belt.CurrentChampion is null && belt.Lineage.LastOrDefault()?.Champion == outId);
+        // ...and it stays on only while the man left in the bout still holds it
+        // (or it is vacant): a belt that changed hands elsewhere comes off.
+        bool holderStays = belt is not null && (belt.CurrentChampion is null || belt.CurrentChampion == stayId);
+        return (champOut, fight.IsTitleFight && !champOut && subRanked && holderStays);
+    }
+
+    internal static void PostStandInNews(World world, Event ev, Fight fight, Fighter sub, string outName, string lead,
+        bool champOut, bool beltStaysOn, DateOnly date) =>
+        News.Post(world, date, NewsCategory.Withdrawal,
+            $"{sub.FullName} steps in for {outName} at {ev.Name}",
+            lead
+            + (champOut ? "The champion is out and the belt is off the card — the show goes on. "
+                : fight.IsTitleFight && !beltStaysOn ? "The title leaves the line with the challenger — the stand-in fights for pride and position. "
+                : "") + "Short notice, full danger.", ev.Promotion);
 
     /// <summary>
     /// A bout comes off a card with no time to save it (fight week, or both
@@ -258,7 +294,7 @@ public static class Storylines
     // then free agents hungry for the call — same division, healthy, unbooked.
     // (Nobody on a spent deal: an AI deal ends before the bout, and the player's
     // man is in his re-sign window, bookable by nobody.)
-    private static IEnumerable<Fighter> ReplacementPool(World world, Event ev, Fight fight,
+    internal static IEnumerable<Fighter> ReplacementPool(World world, Event ev, Fight fight,
         HashSet<FighterId> booked, FighterId opponent)
     {
         if (world.Get(ev.Promotion) is not { } promo) return Enumerable.Empty<Fighter>();
@@ -306,7 +342,16 @@ public static class Storylines
     }
 
     // --- Before the card: fight-week withdrawals ----------------------------
-    public static void RollPullouts(World world, Event ev, DateOnly date, SimRandom rng)
+
+    /// <summary>
+    /// Fight week: a 3% chance per active corner of a camp injury that takes the bout off the card.
+    /// <paramref name="onPulled"/> (the player's paused fight night, <see cref="WorldTick.PrepareFightNight"/>)
+    /// hears of each bout the moment it comes off (the bout and the man out) and may return the body of the
+    /// player's pullout letter in place of the standard one (null keeps it). It draws nothing and must change
+    /// nothing in the world: the stream walks exactly as without it.
+    /// </summary>
+    public static void RollPullouts(World world, Event ev, DateOnly date, SimRandom rng,
+        Func<Fight, Fighter, string?>? onPulled = null)
     {
         foreach (var fight in ev.Card.ToList())
         {
@@ -325,12 +370,13 @@ public static class Storylines
                 };
                 f.Status = FighterStatus.Injured;
                 ev.Card.Remove(fight);
+                string? letter = onPulled?.Invoke(fight, f);
 
                 News.Post(world, date, NewsCategory.Withdrawal,
                     $"{f.FullName} withdraws from {ev.Name}", "Pulled with a camp injury; the bout is off.", ev.Promotion);
                 if (ev.Promotion == world.PlayerPromotion)
                     Mail.Post(world, date, MailCategory.General, "Matchmaking",
-                        $"Pullout: {f.FullName}", $"{f.FullName} is out of {ev.Name} injured — that bout has been scrapped.");
+                        $"Pullout: {f.FullName}", letter ?? $"{f.FullName} is out of {ev.Name} injured — that bout has been scrapped.");
                 break;   // one corner out ends the bout
             }
         }
