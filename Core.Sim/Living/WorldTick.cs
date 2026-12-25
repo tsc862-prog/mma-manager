@@ -57,7 +57,7 @@ public sealed class WorldTickReport
 /// talent pool renewing. The whole thing is deterministic from the world seed
 /// and current date, so a run reproduces exactly.
 /// </summary>
-public sealed class WorldTick
+public sealed partial class WorldTick
 {
     private const int NewgenBaseline = 4;      // young intake beyond replacing outflow — the base of the pyramid stays wide
 
@@ -394,7 +394,16 @@ public sealed class WorldTick
             .ToList();
 
         foreach (var ev in due)
+        {
+            // A fight night the player paused (PrepareFightNight) finishes from its own held stream, never
+            // rolled again. Headless worlds never prepare one, so this is always false for them.
+            if (TakePrepared(world, ev, out var held))
+            {
+                if (held is not null) FinishPrepared(world, ev, held, playByPlay: false, report);
+                continue;
+            }
             RunEventCore(world, ev, rng, playByPlay: false, report);
+        }
     }
 
     /// <summary>
@@ -412,25 +421,48 @@ public sealed class WorldTick
             if (OriginsShows.RunTournament(world, ev, _engine)) AfterCard(world, ev, rng, report);
             return;
         }
-        bool aiCard = ev.Promotion != world.PlayerPromotion && world.Get(ev.Promotion) is not null;
-        if (ev.Card.Count == 0)
-        {
-            // An announced AI card that lost everything is a collapse (standing
-            // hit and a headline); an empty card nobody booked is a non-event.
-            if (aiCard) ForwardCalendar.Collapse(world, ev, ev.Date);
-            else ev.Status = EventStatus.Cancelled;
-            return;
-        }
+        bool aiCard = IsAiCard(world, ev);
+        if (!OpenCard(world, ev, aiCard)) return;
+        RollFightWeek(world, ev, rng, aiCard, watch: null);
+        FinishCard(world, ev, rng, aiCard, playByPlay, report);
+    }
+
+    private static bool IsAiCard(World world, Event ev) =>
+        ev.Promotion != world.PlayerPromotion && world.Get(ev.Promotion) is not null;
+
+    // Fight night opens: false (and the card is done with) when there is nothing booked on it.
+    private static bool OpenCard(World world, Event ev, bool aiCard)
+    {
+        if (ev.Card.Count > 0) return true;
+        // An announced AI card that lost everything is a collapse (standing
+        // hit and a headline); an empty card nobody booked is a non-event.
+        if (aiCard) ForwardCalendar.Collapse(world, ev, ev.Date);
+        else ev.Status = EventStatus.Cancelled;
+        return false;
+    }
+
+    // Fight week on a card that has bouts: the guard, the pullouts, (AI) the headliner restored, the weigh-ins.
+    // The draws, in this order, are the event's stream's first; FightNightWatch only observes (the player's pause).
+    private static void RollFightWeek(World world, Event ev, SimRandom rng, bool aiCard, FightNightWatch? watch)
+    {
         // Fight night's last word on an AI card: only fighters signed to the
         // promotion (or its local filler), none retired, suspended or booked
         // elsewhere, and no belt on a bout it can't be on.
         var announcedMain = ev.Card[^1];
-        using (TickProbe.Phase("events/guard")) ForwardCalendar.GuardAtRun(world, ev);
-        using (TickProbe.Phase("events/pullouts")) Storylines.RollPullouts(world, ev, ev.Date, rng);
+        using (TickProbe.Phase("events/guard")) ForwardCalendar.GuardAtRun(world, ev, watch is null ? null : watch.OnGuardPulled);
+        watch?.AfterGuard();
+        using (TickProbe.Phase("events/pullouts")) Storylines.RollPullouts(world, ev, ev.Date, rng, watch is null ? null : watch.OnPulledOut);
         // AI cards: only a main event that actually came off the card is replaced
         // at the top of the bill (an announced feud headliner stays above a belt).
         if (aiCard && ev.Card.Count > 0 && !ev.Card.Contains(announcedMain)) ForwardCalendar.RestoreHeadliner(world, ev);
+        watch?.BeforeWeighIns();
         using (TickProbe.Phase("events/weight-misses")) Storylines.RollWeightMisses(world, ev, ev.Date, rng);   // weigh-in day: fines, catchweights, stripped champs
+        watch?.AfterWeighIns();
+    }
+
+    // The card as fight week left it: cancelled (or collapsed) if nothing is left, else fought and its aftermath rolled.
+    private void FinishCard(World world, Event ev, SimRandom rng, bool aiCard, bool playByPlay, WorldTickReport? report)
+    {
         if (ev.Card.Count == 0)
         {
             // A promoted card that collapsed to nothing is a real black eye.
@@ -469,12 +501,26 @@ public sealed class WorldTick
         }
     }
 
-    /// <summary>Run a scheduled event now (optionally with play-by-play), so the player can watch it or run it on the spot.</summary>
+    /// <summary>
+    /// Run a scheduled event now (optionally with play-by-play), so the player can watch it or run it on the spot.
+    /// If <see cref="PrepareFightNight"/> paused this card on this world, the night continues from where fight week
+    /// left it, on the generator it held (fight week is never rolled twice); otherwise the whole night runs in one
+    /// call on the event's keyed stream, exactly as it always has. A preparation whose card has since been cancelled,
+    /// completed or removed is dropped and nothing runs.
+    /// </summary>
     public void RunEventLive(World world, Event ev, bool playByPlay = true)
     {
-        var rng = new SimRandom(SimRandom.Mix(world.RngSeed, 0xE0E0_0000UL ^ (ulong)ev.Id.Value));
-        RunEventCore(world, ev, rng, playByPlay, report: null);
+        if (TakePrepared(world, ev, out var held))
+        {
+            if (held is not null) FinishPrepared(world, ev, held, playByPlay, report: null);
+            return;
+        }
+        RunEventCore(world, ev, LiveStream(world, ev), playByPlay, report: null);
     }
+
+    // The player's "run it live" stream: keyed to the world seed and the event, never the week's shared one.
+    private static SimRandom LiveStream(World world, Event ev) =>
+        new(SimRandom.Mix(world.RngSeed, 0xE0E0_0000UL ^ (ulong)ev.Id.Value));
 
     private static bool IsFinish(FightMethod m) => m is
         FightMethod.Knockout or FightMethod.TechnicalKnockout or

@@ -827,10 +827,12 @@ public static class ForwardCalendar
     /// walks out — any such bout is scrapped — and no belt is on a bout it
     /// can't be on. The audit normally leaves nothing for this to do.
     /// </summary>
-    internal static void GuardAtRun(World world, Event ev)
+    /// <remarks><paramref name="onPlayerPulled"/> (the player's paused fight night) hears of each bout the guard takes off
+    /// the player's card: the bout, the man out and the letter's reason ("he retired"). Observes only.</remarks>
+    internal static void GuardAtRun(World world, Event ev, Action<Fight, FighterId, string>? onPlayerPulled = null)
     {
         if (world.Get(ev.Promotion) is not { } promo) return;
-        if (ev.Promotion == world.PlayerPromotion) { GuardPlayerCardAtRun(world, ev); return; }
+        if (ev.Promotion == world.PlayerPromotion) { GuardPlayerCardAtRun(world, ev, onPlayerPulled); return; }
 
         // Spoken for elsewhere: a card that already ran today, the player's
         // held cards, and anything that comes before this one. (A later card
@@ -920,7 +922,7 @@ public static class ForwardCalendar
     // Fight night on the player's card: the audit normally leaves nothing for
     // this to do, but a fighter released or retired after the week's last audit
     // (between ticks, by the player or a test) is caught here.
-    private static void GuardPlayerCardAtRun(World world, Event ev)
+    private static void GuardPlayerCardAtRun(World world, Event ev, Action<Fight, FighterId, string>? onPulled)
     {
         // Spoken for elsewhere: a card that already ran tonight, and the
         // player's own cards that come before this one. (The player wins any
@@ -939,21 +941,24 @@ public static class ForwardCalendar
         foreach (var fight in ev.Card.ToList())
         {
             bool Elsewhere(FighterId id) => elsewhere.Contains(id) || seen.Contains(id);
-            if (!KeepPlayerBoutHonest(world, ev, fight, Elsewhere, ev.Date)) continue;
+            if (!KeepPlayerBoutHonest(world, ev, fight, Elsewhere, ev.Date, onPulled)) continue;
             seen.Add(fight.RedCorner); seen.Add(fight.BlueCorner);
         }
     }
 
     // One bout of the player's: pulled (false) if a corner can't fight, else
     // kept (true) with any belt that can no longer be on it taken off.
-    private static bool KeepPlayerBoutHonest(World world, Event ev, Fight fight, Func<FighterId, bool> elsewhere, DateOnly date)
+    private static bool KeepPlayerBoutHonest(World world, Event ev, Fight fight, Func<FighterId, bool> elsewhere, DateOnly date,
+        Action<Fight, FighterId, string>? onPulled = null)
     {
         var red = WhyOff(world, ev, fight.RedCorner, elsewhere);
         var blue = red is null ? WhyOff(world, ev, fight.BlueCorner, elsewhere) : null;
         if (red is not null || blue is not null)
         {
             var outId = red is not null ? fight.RedCorner : fight.BlueCorner;
-            PullPlayerBout(world, ev, fight, outId, PlayerReason(world, outId, red ?? blue!), date);
+            string reason = PlayerReason(world, outId, red ?? blue!);
+            PullPlayerBout(world, ev, fight, outId, reason, date);
+            onPulled?.Invoke(fight, outId, reason);
             return false;
         }
         var belt = fight.Title is { } tid ? world.Get(tid) : null;
