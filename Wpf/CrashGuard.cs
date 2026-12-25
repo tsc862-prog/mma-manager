@@ -130,6 +130,13 @@ public static class CrashGuard
             if (Application.Current?.MainWindow?.DataContext is not MainViewModel vm
                 || vm.LiveWorld is not { } world)
                 return null;
+            // A fight night held between fight week and the card must not be written: the save would keep the rolled
+            // card without the held generator, and loading it would roll fight week again. The autosave stands.
+            if (vm.NightOnHold)
+            {
+                WriteLog(new InvalidOperationException("fight night on hold"), "(rescue save skipped: a fight night was on hold)");
+                return null;
+            }
             string dir = Path.Combine(Dir, "Rescue");
             Directory.CreateDirectory(dir);
             string path = Path.Combine(dir, $"rescue-{DateTime.Now:yyyyMMdd-HHmmss}.mmasave");

@@ -45,6 +45,8 @@ internal static class FightNightPauseHarness
             switch (scenario)
             {
                 case "main": MainEventLost(dir); break;
+                case "moved": MainEventMoved(dir); break;
+                case "retry": Retry(); break;
                 case "onebout": OneBout(dir, answer: true); break;
                 case "onebout-nothing": OneBout(dir, answer: false); break;
                 case "weight": WeightMiss(dir); break;
@@ -83,6 +85,11 @@ internal static class FightNightPauseHarness
             Check(card.IsAnswered && card.ErrorLine == "", $"answered: '{card.AnsweredLine}' (error '{card.ErrorLine}')");
             Check(pause.Report.Headliner == card.Model.Replacement, $"the stand-in bout tops the bill again: '{pause.TopLine}'");
             Check(pause.Headline.StartsWith("Your main event was saved"), $"headline re-read: '{pause.Headline}'");
+            // Ruslan was another lost bout's stranded man: that bout is now settled, not open.
+            foreach (var other in pause.Lost.Where(l => l != card && l.Model.StrandedRebooked(ev) is not null))
+                Check(other.IsAnswered && other.AnsweredLine.StartsWith("Settled:") && other.Options.Count == 0 && !other.CanLocal,
+                    $"the moved man's own bout reads settled: '{other.AnsweredLine}'");
+            Check(pause.OpenLine == "" || !pause.OpenLine.StartsWith("2"), $"open count re-read: '{pause.OpenLine}'");
             Render(pause, dir, "main-after");
             pause.RunCommand.Execute(null);
             Check(pause.IsFinished, "Open the doors finished the pause");
@@ -95,6 +102,71 @@ internal static class FightNightPauseHarness
             $"the stand-in fought on top of the bill: {w.Get(top.RedCorner)?.FullName} vs {w.Get(top.BlueCorner)?.FullName} ({top.Outcome?.Method})");
         Check(!ev.Card.Contains(announced), "the announced main event is not on the card");
         Check(vm.StatusText.Contains($"{ev.Name} is in the books"), $"strip after: '{vm.StatusText}'");
+    }
+
+    // (a2) Two lost bouts in one division: the main event's stranded man is booked into the OTHER lost bout. The main
+    // event is then settled by the move (still off, nothing left to answer) and must say so, not offer a choice.
+    private static void MainEventMoved(string dir)
+    {
+        var (vm, w, ev) = Night(3, Kind.TitleMain, (card, p) => p.Pulls.Any(x => x.Bout == card.Count - 1) && p.Pulls.Count >= 2 && p.Misses.Count == 0);
+        FighterId? diego = null;
+        Fight? into = null;
+        MainViewModel.HeadlessPauseAnswer = pause =>
+        {
+            var main = pause.Lost.First(l => l.IsMainEvent);
+            diego = main.Model.Stranded;
+            var other = pause.Lost.FirstOrDefault(l => !l.IsMainEvent && l.Options.Any(o => o.Model.Fighter.Id == main.Model.Stranded));
+            Check(other is not null, "another lost bout offers the main event's stranded man as its stand-in");
+            if (other is null) { pause.RunCommand.Execute(null); return; }
+            other.Options.First(o => o.Model.Fighter.Id == main.Model.Stranded).BookCommand.Execute(null);
+            into = other.Model.Replacement;
+            Check(other.IsAnswered && other.AnsweredLine.StartsWith("Answered:"), $"the other bout is answered: '{other.AnsweredLine}'");
+            Check(main.IsAnswered && main.AnsweredLine.StartsWith("Settled:") && main.Options.Count == 0 && !main.CanLocal,
+                $"the main event reads settled by the move: '{main.AnsweredLine}'");
+            Check(pause.Headline.StartsWith("Your main event is off") && pause.Headline.Contains("instead") && !pause.Lede.Contains("left without an opponent"),
+                $"headline is honest (off, nothing to answer): '{pause.Headline}' / '{pause.Lede}'");
+            Check(pause.Report.Unanswered.Count() == pause.Lost.Count(l => !l.IsAnswered), $"open count agrees with the sim: '{pause.OpenLine}'");
+            Render(pause, dir, "moved-after");
+            pause.RunCommand.Execute(null);
+        };
+        vm.SimTonightCommand.Execute(null);
+        Check(ev.Status == EventStatus.Completed, $"the card ran: {ev.Status}");
+        Check(into is not null && ev.Card.Contains(into) && into.Outcome is not null && diego is { } d
+              && ev.Card.Count(f => f.RedCorner == d || f.BlueCorner == d) == 1,
+            "the moved man fought once, in the other bout's slot");
+    }
+
+    // The hold: up from fight week until the night has run, through a failure in the pause itself. The first pause
+    // throws (as a broken window would); the night stays held and unsaveable, and a second press of Sim Result picks
+    // up the same report (nothing rolled twice), runs the card, and only then releases the hold.
+    private static void Retry()
+    {
+        var (vm, w, ev) = Night(3, Kind.TitleMain, (card, p) => p.Pulls.Any(x => x.Bout == card.Count - 1) && p.Misses.Count == 0);
+        Check(!vm.NightOnHold, "no hold before fight week");
+        FightNightReport? first = null;
+        MainViewModel.HeadlessPauseAnswer = pause =>
+        {
+            first = pause.Report;
+            Check(vm.NightOnHold, "held while the pause is up");
+            throw new InvalidOperationException("the pause window failed (harness)");
+        };
+        bool threw = false;
+        try { vm.SimTonightCommand.Execute(null); } catch (InvalidOperationException) { threw = true; }
+        Check(threw && ev.Status == EventStatus.Scheduled, $"the failure left the card unrun: {ev.Status}");
+        Check(vm.NightOnHold, "still held after the failure: Save, Autosave, Advance and the rescue save refuse");
+        int cardNow = ev.Card.Count;
+        bool same = false;
+        MainViewModel.HeadlessPauseAnswer = pause =>
+        {
+            same = ReferenceEquals(pause.Report, first);
+            Check(ev.Card.Count == cardNow, "the retry rolled nothing: the card is as fight week left it");
+            Check(vm.NightOnHold, "held on the retry");
+            pause.RunCommand.Execute(null);
+        };
+        vm.SimTonightCommand.Execute(null);
+        Check(same, "the retry got the same report back");
+        Check(ev.Status == EventStatus.Completed, $"the night ran: {ev.Status}");
+        Check(!vm.NightOnHold, "the hold is released once the night has run (the autosave after it is not blocked)");
     }
 
     // (b) A one-bout card loses its local in fight week: "would be cancelled". Answered with a local stand-in and
@@ -115,6 +187,7 @@ internal static class FightNightPauseHarness
             Check(pause.Headline.Contains("emptied the card"), $"headline: '{pause.Headline}'");
             var card = pause.Lost.Single();
             Check(card.CanLocal, "an unnamed local can be booked");
+            Check(card.NoneLine.Contains("called off"), $"leaving it says the show is called off: '{card.NoneLine}'");
             Render(pause, dir, answer ? "onebout-before" : "onebout-nothing");
             if (!answer) { pause.RunCommand.Execute(null); return; }
             card.SelectedStyle = card.Styles.First(s => s.Style == PrimaryStyle.Grappler);

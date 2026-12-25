@@ -1,4 +1,4 @@
-using System.Collections.ObjectModel;
+﻿using System.Collections.ObjectModel;
 using System.IO;
 using System.Windows.Input;
 using System.Windows.Media;
@@ -876,7 +876,7 @@ public sealed partial class MainViewModel : ObservableObject
     // --- Actions ------------------------------------------------------------
     private void NewGame()
     {
-        if (IsSkipping || _nightOnHold) return;
+        if (IsSkipping) return;
         var dialog = new NewGameWindow();
         if (System.Windows.Application.Current?.MainWindow is { IsLoaded: true } owner)
             dialog.Owner = owner;
@@ -917,7 +917,7 @@ public sealed partial class MainViewModel : ObservableObject
 
     private void Advance(int weeks)
     {
-        if (_world is null || IsSkipping || _nightOnHold) return;
+        if (_world is null || IsSkipping || NightOnHold) return;
         // No house of the player's: the spectator's clock (stops on the sport's big moments, then Ringside).
         if (IsObserving) { AdvanceWatching(weeks, toChapter: false); return; }
         Moments.Reset();   // a moment never holds the clock: moving on takes it down (and what waited behind it)
@@ -1154,28 +1154,36 @@ public sealed partial class MainViewModel : ObservableObject
     /// Fight week on a player card, then (only if it did something) the pause before the doors open: what was lost
     /// at the scale and in camp, and the stand-ins that can still save it. Nothing at all on a quiet night - the door
     /// carries straight on. The night is held in memory by the tick until RunEventLive, so the pause is modal and
-    /// nothing may save, load or advance meanwhile (<see cref="_nightOnHold"/>). One-night brackets have no fight week.
+    /// nothing may save or advance meanwhile (<see cref="NightOnHold"/>; loading or starting another career is safe: a
+    /// new World drops the held night). One-night brackets have no fight week.
     /// </summary>
     private void BeforeTheDoors(Core.Model.Event ev, bool live)
     {
         LastPause = null;
         if (_world is null || ev.Format == EventFormat.Tournament) return;
-        if (_tick.PrepareFightNight(_world, ev) is not { AnythingHappened: true } report) return;
+        // From here until RunEventLive has taken the held night, the world must not be written (NightOnHold).
+        // A retry after a failure (the pause window threw) gets the same report back: nothing is rolled twice.
+        if (_tick.PrepareFightNight(_world, ev) is not { } report) return;
+        _heldNight = ev;
+        if (!report.AnythingHappened) return;
         var vm = new FightNightPauseViewModel(_world, _tick, ev, report, live);
         LastPause = vm;
-        _nightOnHold = true;
-        try
-        {
-            if (HeadlessAutoBoot) { HeadlessPauseAnswer?.Invoke(vm); return; }
-            var win = new FightNightPauseWindow { DataContext = vm };
-            if (System.Windows.Application.Current?.MainWindow is { IsLoaded: true } owner) win.Owner = owner;
-            win.ShowDialog();
-        }
-        finally { _nightOnHold = false; }
+        if (HeadlessAutoBoot) { HeadlessPauseAnswer?.Invoke(vm); return; }
+        var win = new FightNightPauseWindow { DataContext = vm };
+        if (System.Windows.Application.Current?.MainWindow is { IsLoaded: true } owner) win.Owner = owner;
+        win.ShowDialog();
     }
 
-    // True while a fight night is paused between fight week and the card: no save, autosave or advance may run.
-    private bool _nightOnHold;
+    // The card whose fight week was rolled by BeforeTheDoors (null before any).
+    private Core.Model.Event? _heldNight;
+
+    /// <summary>
+    /// A fight night is held between fight week and the card: the tick still holds its generator for this world.
+    /// Read from the tick itself, so it ends exactly when RunEventLive takes the night (or the card is cancelled or
+    /// removed, or another world is loaded) and can never stick. While it holds, nothing may save, autosave or advance
+    /// (a save would keep the rolled card without the generator, and a reload would roll fight week again).
+    /// </summary>
+    internal bool NightOnHold => _heldNight is { } held && _world is not null && _tick.PreparedFightNight(_world, held) is not null;
 
     /// <summary>The last fight-night pause shown (null when the night was quiet), for the harness.</summary>
     internal FightNightPauseViewModel? LastPause { get; private set; }
@@ -1185,7 +1193,7 @@ public sealed partial class MainViewModel : ObservableObject
 
     private void Save()
     {
-        if (_world is not { } world || IsSkipping || _nightOnHold) return;
+        if (_world is not { } world || IsSkipping || NightOnHold) return;
 
         // Default the save name to the org so a career's saves sort together.
         string name = world.Get(world.PlayerPromotion)?.Abbreviation.ToLowerInvariant() is { Length: > 0 } abbr
@@ -1220,7 +1228,7 @@ public sealed partial class MainViewModel : ObservableObject
     {
         // Headless render/selftest runs advance time too — never let the
         // harness write into the player's real save directory.
-        if (_world is null || HeadlessAutoBoot || _nightOnHold) return;
+        if (_world is null || HeadlessAutoBoot || NightOnHold) return;
         try
         {
             SaveGame.Save(_world, Path.Combine(SaveLocator.Ensure(), "autosave.mmasave"));
@@ -1238,7 +1246,7 @@ public sealed partial class MainViewModel : ObservableObject
 
     private void Load()
     {
-        if (IsSkipping || _nightOnHold) return;
+        if (IsSkipping) return;
         var picker = new LoadGameWindow();
         if (System.Windows.Application.Current?.MainWindow is { IsLoaded: true } owner)
             picker.Owner = owner;

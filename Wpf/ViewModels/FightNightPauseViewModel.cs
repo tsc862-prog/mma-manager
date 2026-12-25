@@ -87,11 +87,18 @@ public sealed class FightNightPauseViewModel : ObservableObject
             Headline = $"Fight week emptied the card: {_ev.Name} is off unless someone steps in.";
             Lede = "Every bout on it is gone. Book a stand-in below and the night goes ahead; leave it, and the card is called off at the door.";
         }
-        else if (mainLost is { Replacement: null })
+        else if (mainLost is not null && !mainLost.IsSettled(_ev))
         {
             Headline = $"Your main event is off: {Name(mainLost.Out)} is out.";
             Lede = $"{Cap(OutWhy(mainLost))}. {Name(mainLost.Stranded)} is left without an opponent"
                    + (mainLost.Belt is { } b ? $", and the {BeltName(b)} came off the card with the bout." : ".");
+        }
+        else if (mainLost?.StrandedRebooked(_ev) is { } movedTo)
+        {
+            // Still off, but nothing is left to answer: its stranded man now fights in another lost bout's place.
+            Headline = $"Your main event is off: {Name(mainLost.Out)} is out, and {Name(mainLost.Stranded)} fights in {SlotOf(movedTo)} instead.";
+            Lede = "Nothing is left to answer for the bout you booked on top: it stays off the card"
+                   + (mainLost.Belt is { } b ? $", and the {BeltName(b)} with it." : ".");
         }
         else if (stripped is not null)
         {
@@ -103,9 +110,9 @@ public sealed class FightNightPauseViewModel : ObservableObject
             Headline = $"{Name(offLine.Misser)} missed weight: the {BeltName(offLine.TitleOffTheLine)} is off the line.";
             Lede = "Nobody leaves with the belt tonight. The bout goes ahead as a non-title fight at a catchweight.";
         }
-        else if (mainLost is not null)
+        else if (mainLost?.Replacement is not null)
         {
-            Headline = $"Your main event was saved: {Matchup(mainLost.Replacement!)} tops the bill.";
+            Headline = $"Your main event was saved: {Matchup(mainLost.Replacement)} tops the bill.";
             Lede = "Fight week took the bout you booked; the stand-in keeps its place at the top of the card.";
         }
         else if (r.Lost.Count > 0)
@@ -182,6 +189,10 @@ public sealed class FightNightPauseViewModel : ObservableObject
     internal string Matchup(Fight f) => $"{Billed(f.RedCorner)} vs {Billed(f.BlueCorner)}";
     // A local in a bout is billed as the night bills him ("Local Grappler"); nobody knows his name yet.
     internal string Billed(FighterId id) => _w.Get(id) is { } f ? (f.LocalTalent ? LocalScene.BilledName(f) : f.FullName) : "a local";
+    // Where a stand-in bout sits: the slot of the lost bout it replaced.
+    internal string SlotOf(Fight f) => Report.Lost.FirstOrDefault(l => ReferenceEquals(l.Replacement, f)) is { } l
+        ? l.WasMainEvent ? "the main event slot" : $"bout {l.BillingIndex + 1}'s slot"
+        : "another bout on the card";
     internal string BeltName(TitleId? t) => t is { } id && _w.Get(id) is { } title ? title.Name : "title";
     internal string OutWhy(LostBout l) => l.Cause == LostBoutCause.FightWeekInjury
         ? $"{Name(l.Out)} is out injured: {l.Reason}"
@@ -212,7 +223,7 @@ public sealed class PauseLostBout : ObservableObject
         StrandedRecord = stay is { LocalTalent: false } ? stay.Record.ToString() ?? "" : "Local circuit";
         string where = lost.WasMainEvent ? "MAIN EVENT" : $"BOUT {lost.BillingIndex + 1} ON THE CARD";
         Tag = lost.Belt is { } b ? $"{where}  ·  {owner.BeltName(b).ToUpperInvariant()}" : where;
-        BeltLine = lost.Belt is { } belt
+        _beltLine = lost.Belt is { } belt
             ? $"The {owner.BeltName(belt)} was on the line. Each name below says whether it stays on with him."
             : "";
         Styles = LocalScene.OfferedStyles.Select(s => new LocalStylePick(s, LocalScene.Label(s))).ToList();
@@ -231,7 +242,9 @@ public sealed class PauseLostBout : ObservableObject
     public string StrandedName { get; }
     public ImageSource? StrandedFace { get; }
     public string StrandedRecord { get; }
-    public string BeltLine { get; }
+    private readonly string _beltLine;
+    /// <summary>The belt that was on the bout, while the choice is open (an answered card says what happened instead).</summary>
+    public string BeltLine => IsAnswered ? "" : _beltLine;
 
     public ObservableCollection<PauseStandIn> Options { get; } = new();
     public IReadOnlyList<LocalStylePick> Styles { get; }
@@ -246,7 +259,7 @@ public sealed class PauseLostBout : ObservableObject
 
     private bool _answered, _canLocal, _hasOptions;
     private string _answeredLine = "", _error = "", _noneLine = "";
-    public bool IsAnswered { get => _answered; private set { if (Set(ref _answered, value)) OnPropertyChanged(nameof(IsOpen)); } }
+    public bool IsAnswered { get => _answered; private set { if (Set(ref _answered, value)) { OnPropertyChanged(nameof(IsOpen)); OnPropertyChanged(nameof(BeltLine)); } } }
     public bool IsOpen => !IsAnswered;
     public bool CanLocal { get => _canLocal; private set => Set(ref _canLocal, value); }
     public bool HasOptions { get => _hasOptions; private set => Set(ref _hasOptions, value); }
@@ -267,6 +280,16 @@ public sealed class PauseLostBout : ObservableObject
             CanLocal = false; HasOptions = false; NoneLine = "";
             return;
         }
+        // Settled by a move: the stranded man was booked as another lost bout's stand-in, so this one takes nobody.
+        if (Model.StrandedRebooked(_owner.Event) is { } moved)
+        {
+            IsAnswered = true;
+            var other = moved.RedCorner == Model.Stranded ? moved.BlueCorner : moved.RedCorner;
+            AnsweredLine = $"Settled: {StrandedName} now fights {_owner.Billed(other)} in {_owner.SlotOf(moved)}, so this bout stays off the card.";
+            Options.Clear();
+            CanLocal = false; HasOptions = false; NoneLine = "";
+            return;
+        }
         Options.Clear();
         // The sim lists the roster first; show the best three of each so a free agent is always in sight.
         var all = FightNight.StandIns(w, _owner.Event, Model, int.MaxValue);
@@ -274,10 +297,14 @@ public sealed class PauseLostBout : ObservableObject
             Options.Add(new PauseStandIn(this, s));
         HasOptions = Options.Count > 0;
         CanLocal = FightNight.CanBookLocal(w, _owner.Event, Model);
-        NoneLine = HasOptions || CanLocal ? "Or leave it off: the card goes ahead without it."
-            : w.Get(Model.Stranded) is null
-                ? "The local opponent has gone back to the scene: the bout stays off the card."
-                : $"Nobody can step in on this notice: the bout stays off the card.";
+        NoneLine = HasOptions || CanLocal
+            ? _owner.Report.WouldBeCancelled
+                ? "Or leave it: with nothing else on the card, the show is called off at the door."
+                : "Or leave it off: the card goes ahead without it."
+            : (w.Get(Model.Stranded) is null
+                ? "The local opponent has gone back to the scene: the bout stays off the card"
+                : "Nobody can step in on this notice: the bout stays off the card")
+              + (_owner.Report.WouldBeCancelled ? ", and with nothing else on it the show is called off at the door." : ".");
     }
 
     internal void Book(PauseStandIn pick)
