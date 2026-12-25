@@ -63,7 +63,10 @@ public class FightBenchmarkTests : IClassFixture<FightBenchmarkFixture>
     // Moved in "Engine: stoppages and scoring" (plan step 3; was ce24ec976588fde0): referee, doctor
     // and corner stoppages, flash knockouts, fewer knockdowns, division power, harder submissions,
     // and a new keyed stoppage stream seeded by one draw at the opening bell.
-    private const string GoldenResults = "1500083f690f02f2";
+    // Moved in engine/final-exchange-clock (was 1500083f690f02f2) through the end time ALONE: a finish in the
+    // exchange the bell cut off is stamped inside the round, not at the full round length. Winner, method, round,
+    // stats and cards are unchanged (FinishClockTests.OnlyTheClockMoved; GoldenScorecards did not move).
+    private const string GoldenResults = "fb24b2fb16a31285";
     // Moved with it (was 937bdf982dea33b4; before that 44461ed3557b9b37): 10-8 only for dominance,
     // no tie-break on a level card, the card of a between-rounds stoppage includes its round.
     private const string GoldenScorecards = "e286d0b0b0908954";

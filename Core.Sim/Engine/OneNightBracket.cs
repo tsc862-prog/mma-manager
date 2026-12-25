@@ -119,7 +119,10 @@ public static class OneNightBracket
                 };
                 var r = fight(red, blue, p);
                 var o = r.Outcome;
-                double fought = (o.EndRound > rounds ? rounds * roundSeconds : (o.EndRound - 1) * roundSeconds) + o.EndTimeSeconds;
+                // Cage time off the sim's clock, not the stamped time (a finish in the bell exchange is
+                // stamped a few seconds early, but the fighters fought to the bell).
+                int endSecs = r.RedEnd.EndClockSeconds ?? o.EndTimeSeconds;
+                double fought = (o.EndRound > rounds ? rounds * roundSeconds : (o.EndRound - 1) * roundSeconds) + endSecs;
                 minutes[red.Id] = minutes.GetValueOrDefault(red.Id) + fought / 60.0;
                 minutes[blue.Id] = minutes.GetValueOrDefault(blue.Id) + fought / 60.0;
 

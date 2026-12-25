@@ -28,15 +28,18 @@ namespace MmaManager.Tests;
 /// Recaptured on top of main d0a4fe1 (twelve stadiums) for world/stars-main-card at d1e9109 (sticky main-card places,
 /// and a belt main event that yields only to a belt): all four keys, locally with FOUNDED_IDENTITY_OUT, w0 checked
 /// against the CI failure log.
+/// Recaptured on engine/final-exchange-clock (a finish in the bell exchange is stamped inside the round): both w6 keys
+/// move only because the digest holds FightOutcome.EndTimeSeconds; with that field left out, both equal main 591b115.
+/// The w0 keys never move. Captured locally with FOUNDED_IDENTITY_OUT.
 /// </summary>
 public class FoundedWorldIdentityTests
 {
     private static readonly Dictionary<string, string> Expected = new(StringComparer.Ordinal)
     {
         ["founded-womens-31-w0"] = "3604AA33B1F1B376440D",    // 2026-01-01, 6216 fighters
-        ["founded-womens-31-w6"] = "B5B4114E02B3599A5176",    // 2026-02-12, 3924 events, 6321 fighters
+        ["founded-womens-31-w6"] = "397744301802F848E49E",    // 2026-02-12, 3924 events, 6321 fighters
         ["founded-menonly-32-w0"] = "13F482F8CB834620CE21",   // 2026-01-01, 5055 fighters
-        ["founded-menonly-32-w6"] = "6DB41DDFB47B5B9485C5",   // 2026-02-12, 3563 events, 5159 fighters
+        ["founded-menonly-32-w6"] = "F5F74CA57BC6A5811268",   // 2026-02-12, 3563 events, 5159 fighters
     };
 
     public static IEnumerable<object[]> Cases() => new[] { "founded-womens-31", "founded-menonly-32" }.Select(k => new object[] { k });
