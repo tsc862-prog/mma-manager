@@ -17,6 +17,9 @@ public sealed class SimRandom
 
     public SimRandom(ulong seed) => _state = seed;
 
+    /// <summary>The generator's position, for tests that prove a step drew nothing (read-only; never feed it back into a roll).</summary>
+    internal ulong State => _state;
+
     /// <summary>Deterministically fold a stream id into a seed to spawn an independent sub-stream.</summary>
     public static ulong Mix(ulong seed, ulong stream)
     {

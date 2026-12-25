@@ -96,7 +96,8 @@ public sealed partial class MainViewModel : ObservableObject
         LetCourtedGoCommand = new RelayCommand<int>(LetCourtedGo);
         BookFighterCommand = new RelayCommand<int>(BookFighter);
         ToggleMarketingCommand = new RelayCommand(ToggleMarketingSelected, () => SelectedIsMine);
-        ToggleCampStipendCommand = new RelayCommand(ToggleCampStipendSelected, () => SelectedIsMine);
+        ToggleCampStipendCommand = new RelayCommand(ToggleCampStipendSelected, CanToggleCampStipend);
+        PayStipendCommand = new RelayCommand<int>(PayStipendFor);
         MakeFaceCommand = new RelayCommand(MakeFaceSelected, () => SelectedIsMine);
         ClearStatusCommand = new RelayCommand(() => StatusText = "");
         Desktop.ScreenContext = this;       // app windows host the same screens the tabs do
@@ -198,6 +199,7 @@ public sealed partial class MainViewModel : ObservableObject
         Mail.DeclineMediaCommand = Media.DeclineOfferCommand;
         Mail.NegotiateCommand = NegotiateFighterCommand;
         Mail.LetCourtedGoCommand = LetCourtedGoCommand;                   // asks first, refreshes the app
+        Mail.PayStipendCommand = PayStipendCommand;                       // asks first (room + fee), refreshes the app
         Mail.PromoteCommand = Org.AcceptPromotionCommand;                 // Org.OnChanged refreshes
         Mail.Navigate = NavigateTo;
         Mail.AfterAction = RefreshAll;
@@ -742,10 +744,39 @@ public sealed partial class MainViewModel : ObservableObject
         get
         {
             if (_world is null || SelectedFighter?.Model is not { } f) return "Camp stipend";
+            var promo = _world.Get(_world.PlayerPromotion);
             if (f.CampStipend && f.Camp is { } cur && _world.Get(cur) is { } room)
-                return $"Stop camp stipend ({room.Name}, {room.MonthlyFee}/mo)";
-            return "Pay camp stipend — move them to a better room (org pays the fee, they remember it)";
+                return $"Stop camp stipend ({room.Name}, {(promo is null ? room.MonthlyFee : MmaManager.Core.Sim.Living.Camps.StipendFee(promo, room))}/mo)";
+            if (promo is null || MmaManager.Core.Sim.Living.Camps.StipendPreview(_world, promo, f) is not { } quote)
+                return "Camp stipend: no better room has space right now";
+            return $"Pay camp stipend: {quote.Camp.Name}, {quote.MonthlyFee}/mo…";
         }
+    }
+
+    /// <summary>The stipend button acts: stop one that is paid, or pay one when a better room has space.</summary>
+    private bool CanToggleCampStipend() =>
+        SelectedIsMine && _world is not null && SelectedFighter?.Model is { } f
+        && (f.CampStipend || _world.Get(_world.PlayerPromotion) is { } p && MmaManager.Core.Sim.Living.Camps.StipendPreview(_world, p, f) is not null);
+
+    /// <summary>
+    /// The question before a stipend is paid, read off <see cref="MmaManager.Core.Sim.Living.Camps.StipendPreview"/> (the room
+    /// <see cref="MmaManager.Core.Sim.Living.Camps.PayStipend"/> will move him to and the fee the month bills): the room, its
+    /// coaching beside his own room's (the number the Camps app shows), the monthly fee, and that stopping costs loyalty.
+    /// Null when there is nothing to pay for. Harness hook too (the dialog never opens there).
+    /// </summary>
+    internal (string Heading, string Body, string Detail, string Confirm)? StipendQuestion(Fighter f)
+    {
+        if (_world is null || _world.Get(_world.PlayerPromotion) is not { } promo
+            || MmaManager.Core.Sim.Living.Camps.StipendPreview(_world, promo, f) is not { } quote) return null;
+        var now = f.Camp is { } cid ? _world.Get(cid) : null;
+        string city = _world.Get(quote.Camp.City)?.Name is { } c ? $" in {c}" : "";
+        string name = $"{f.FirstName} {f.LastName}";
+        string body = Lifers.Gendered(f, $"{name} moves to {quote.Camp.Name}{city}: coaching {quote.Camp.CoachQuality}"
+            + (now is null ? " (he has no camp now)." : $", against {now.CoachQuality} at {now.Name}.")
+            + $" {promo.Abbreviation} pays {quote.MonthlyFee} a month for as long as the stipend runs.");
+        string detail = Lifers.Gendered(f, $"He remembers who paid for his corner: loyalty +{MmaManager.Core.Sim.Living.Camps.StipendLoyalty} today, a little more each month it's paid. "
+            + $"Stopping it later sends him back to a local room and costs loyalty (-{MmaManager.Core.Sim.Living.Camps.StopStipendLoyalty}).");
+        return (Lifers.Gendered(f, $"Pay {name}'s camp stipend?"), body, detail, $"Pay {quote.MonthlyFee}/mo");
     }
 
     private void ToggleCampStipendSelected()
@@ -758,12 +789,30 @@ public sealed partial class MainViewModel : ObservableObject
         }
         else
         {
-            var promo = _world.Get(_world.PlayerPromotion);
-            var room = promo is null ? null : MmaManager.Core.Sim.Living.Camps.PayStipend(_world, promo, f);
-            StatusText = room is null
-                ? $"No better room has space for {f.FullName} right now."
-                : $"{f.FullName} moves to {room.Name} ({room.MonthlyFee}/mo on our books) — loyalty up to {f.Loyalty}.";
+            PayStipendFor(f.Id.Value);
+            return;
         }
+        RefreshAll();
+    }
+
+    /// <summary>Pay one of your fighters' camp stipend (parameter = fighter id): asks first with the room and the fee, then pays.</summary>
+    public ICommand PayStipendCommand { get; }
+
+    private void PayStipendFor(int fighterId)
+    {
+        if (_world is null || _world.Get(new FighterId(fighterId)) is not { } f
+            || _world.Get(_world.PlayerPromotion) is not { } promo || !PlayerHouse.Is(_world, f.Contract?.Promotion)) return;
+        if (f.CampStipend) { StatusText = $"{f.FullName}'s camp stipend is already paid."; return; }
+        if (StipendQuestion(f) is not { } q)
+        {
+            StatusText = $"No better room has space for {f.FullName} right now: nothing was paid.";
+            return;
+        }
+        if (!HeadlessAutoBoot && !MessageWindow.Ask(q.Heading, q.Body, q.Detail, q.Confirm, keep: "Not now")) return;
+        var room = MmaManager.Core.Sim.Living.Camps.PayStipend(_world, promo, f);
+        StatusText = room is null
+            ? $"No better room has space for {f.FullName} right now."
+            : $"{f.FullName} moves to {room.Name} ({MmaManager.Core.Sim.Living.Camps.StipendFee(promo, room)}/mo on our books) — loyalty up to {f.Loyalty}.";
         RefreshAll();
     }
 
@@ -869,6 +918,7 @@ public sealed partial class MainViewModel : ObservableObject
     private void Advance(int weeks)
     {
         if (_world is null || IsSkipping) return;
+        if (NightOnHold) { StatusText = NightOnHoldLine; return; }
         // No house of the player's: the spectator's clock (stops on the sport's big moments, then Ringside).
         if (IsObserving) { AdvanceWatching(weeks, toChapter: false); return; }
         Moments.Reset();   // a moment never holds the clock: moving on takes it down (and what waited behind it)
@@ -879,9 +929,10 @@ public sealed partial class MainViewModel : ObservableObject
         if (DuePlayerEvent() is { } due)
         {
             Booking.SelectEvent(due.Id);
-            StatusText = due.Format == EventFormat.Tournament
+            StopLine(due.Format == EventFormat.Tournament
                 ? $"▶ Time can't move on: {due.Name} is tonight. Run the bracket from the red fight-night bar first."
-                : $"▶ Time can't move on: {due.Name} is tonight. Use Watch Live or Sim Result in the red fight-night bar first.";
+                : $"▶ Time can't move on: {due.Name} is tonight. Use Watch Live or Sim Result in the red fight-night bar first.",
+                w => w.Get(due.Id) is { Status: EventStatus.Scheduled });
             Briefing.Blocked(_world, due);
             if (BriefingOnStop) NavigateTo(Tab.Briefing);
             else NavigateTo(Tab.BookEvent);
@@ -933,7 +984,9 @@ public sealed partial class MainViewModel : ObservableObject
         {
             Booking.SelectEvent(hit.Id);
             if (!BriefingOnStop) NavigateTo(Tab.BookEvent);
-            StatusText = $"▶ Time stopped: {hit.Name} lost its main event. The briefing says who and why; book a new headliner.";
+            var topNow = hit.Card.LastOrDefault()?.Id;   // the bout now at the top: a new headliner replaces it
+            StopLine($"▶ Time stopped: {hit.Name} lost its main event. The briefing says who and why; book a new headliner.",
+                w => w.Get(hit.Id) is { Status: EventStatus.Scheduled } open && open.Card.LastOrDefault()?.Id == topNow);
         }
 
         // A rival's offer for one of your fighters needs an answer now (a champion or
@@ -945,15 +998,17 @@ public sealed partial class MainViewModel : ObservableObject
             {
                 // A free agent you're courting: no Desk card, no match — the table or let him go.
                 if (!BriefingOnStop) NegotiateFighter(courted.Id.Value);
-                StatusText = Lifers.Gendered(courted, DeskCalls.CameBackToday(_world, bid)
+                StopLine(Lifers.Gendered(courted, DeskCalls.CameBackToday(_world, bid)
                     ? $"▶ Time stopped: {abbr} came back for {courted.FirstName} {courted.LastName} — he signs with them after {bid.Deadline:d MMM} unless you beat it. Sit down with him, or let him go: the briefing has both."
-                    : $"▶ Time stopped: {abbr} has made {courted.FirstName} {courted.LastName} an offer — he signs it after {bid.Deadline:d MMM} unless you beat it. Sit down with him, or let him go: the briefing has both.");
+                    : $"▶ Time stopped: {abbr} has made {courted.FirstName} {courted.LastName} an offer — he signs it after {bid.Deadline:d MMM} unless you beat it. Sit down with him, or let him go: the briefing has both."),
+                    w => OfferStands(w, bid));
             }
             else
             {
                 if (!BriefingOnStop) NavigateTo(Tab.Home);
-                StatusText = Lifers.Gendered(courted, $"▶ Time stopped: {abbr} has made {courted.FullName} an offer. "
-                           + "Match it, sit down with him, or let him go — the briefing has all three.");
+                StopLine(Lifers.Gendered(courted, $"▶ Time stopped: {abbr} has made {courted.FullName} an offer. "
+                           + "Match it, sit down with him, or let him go — the briefing has all three."),
+                    w => OfferStands(w, bid));
             }
         }
 
@@ -962,9 +1017,10 @@ public sealed partial class MainViewModel : ObservableObject
         {
             Booking.SelectEvent(pending.Id);
             if (!BriefingOnStop) NavigateTo(Tab.BookEvent);
-            StatusText = pending.Format == EventFormat.Tournament
+            StopLine(pending.Format == EventFormat.Tournament
                 ? $"▶ Time stopped: {pending.Name} is tonight. Run the bracket from the red fight-night bar."
-                : $"▶ Time stopped: {pending.Name} is tonight. Use Watch Live or Sim Result in the red fight-night bar.";
+                : $"▶ Time stopped: {pending.Name} is tonight. Use Watch Live or Sim Result in the red fight-night bar.",
+                w => w.Get(pending.Id) is { Status: EventStatus.Scheduled });
         }
 
         // Every stop gets the briefing: why it stopped, the fix, what happened, what's next.
@@ -1001,6 +1057,7 @@ public sealed partial class MainViewModel : ObservableObject
     {
         if (DuePlayerEvent() is not { } ev) return;
         var before = BriefingBaseline.Take(_world);
+        BeforeTheDoors(ev, live: false);
         _tick.RunEventLive(_world, ev, playByPlay: false);
         RefreshAll();
         Autosave();
@@ -1020,9 +1077,7 @@ public sealed partial class MainViewModel : ObservableObject
         else
         {
             if (!BriefingOnStop) NavigateTo(Tab.Events);
-            StatusText = fin is null
-                ? $"{ev.Name} is in the books — results are on the event page."
-                : $"{ev.Name} is in the books — house {fin.Attendance:N0}, gate {fin.GateRevenue}.";
+            NightOnTheStrip(ev);
         }
         // The result is on the strip; a big night then takes the desk, and the
         // briefing (the night's results, what's next) follows it.
@@ -1031,18 +1086,52 @@ public sealed partial class MainViewModel : ObservableObject
         ShowBriefing();
     }
 
+    /// <summary>
+    /// The strip after a card's night (simmed, or watched to the end of the broadcast): in the books, or - when the
+    /// card fell apart before the doors opened - called off (the Events app's words; never "in the books").
+    /// </summary>
+    private void NightOnTheStrip(Core.Model.Event ev)
+    {
+        if (ev.Status == EventStatus.Cancelled)
+        {
+            StatusText = $"{ev.Name} was called off — the card fell apart before the doors opened. Your inbox has who dropped out and why.";
+            return;
+        }
+        var fin = ev.Financials;
+        StatusText = fin is null
+            ? $"{ev.Name} is in the books — results are on the event page."
+            : $"{ev.Name} is in the books — house {fin.Attendance:N0}, gate {fin.GateRevenue}.";
+    }
+
     // Run one of the player's booked cards now, with commentary, and open the
     // fight-night broadcast window over the shell.
     private void RunLive(Core.Model.Event ev)
     {
         var before = BriefingBaseline.Take(_world);
+        BeforeTheDoors(ev, live: true);
+        // The tale of the tape reads form as it stood going in: running the card moves it.
+        var formBefore = ev.Card.SelectMany(f => new[] { f.RedCorner, f.BlueCorner }).Distinct()
+            .Select(id => _world.Get(id)).Where(x => x is not null)
+            .ToDictionary(x => x!.Id, x => x!.Momentum);
+        // The stop line ("... is tonight") goes now; the result waits for the broadcast to end.
+        var poster = PosterFactory.For(_world, ev);   // the night as billed (a local discovered on it is still "Local Striker")
+        StatusText = $"{ev.Name} is on air.";
         _tick.RunEventLive(_world, ev);
-        Watch.Load(_world, ev);
+        Watch.Load(_world, ev, formBefore: formBefore, poster: poster);
         RefreshAll();
         Autosave();
 
+        // Nothing was fought: no broadcast of an empty card, just the truth on the strip and the briefing.
+        if (ev.Status == EventStatus.Cancelled)
+        {
+            NightOnTheStrip(ev);
+            Briefing.AfterCard(_world, before, ev);
+            ShowBriefing();
+            return;
+        }
+
         // Headless harness runs drive Watch state directly (no window to show).
-        if (HeadlessAutoBoot) { Briefing.AfterCard(_world, before, ev); Moments.Offer(_world, ev); ShowBriefing(); return; }
+        if (HeadlessAutoBoot) { NightOnTheStrip(ev); Briefing.AfterCard(_world, before, ev); Moments.Offer(_world, ev); ShowBriefing(); return; }
 
         var win = new WatchWindow { DataContext = this };
         if (System.Windows.Application.Current?.MainWindow is { IsLoaded: true } owner)
@@ -1051,8 +1140,9 @@ public sealed partial class MainViewModel : ObservableObject
         win.ShowDialog();
         Watch.Pause();   // leaving the arena stops the broadcast clock
 
-        // Only now does the briefing learn the results: built before the broadcast,
-        // it would spoil the night from behind the arena window.
+        // Only now do the strip and the briefing learn the results: set before the broadcast,
+        // they would spoil the night from behind the arena window.
+        NightOnTheStrip(ev);
         Briefing.AfterCard(_world, before, ev);
 
         // Back on the desk after the broadcast: a big night takes the screen
@@ -1061,9 +1151,54 @@ public sealed partial class MainViewModel : ObservableObject
         ShowBriefing();
     }
 
+    /// <summary>
+    /// Fight week on a player card, then (only if it did something) the pause before the doors open: what was lost
+    /// at the scale and in camp, and the stand-ins that can still save it. Nothing at all on a quiet night - the door
+    /// carries straight on. The night is held in memory by the tick until RunEventLive, so the pause is modal and
+    /// nothing may save or advance meanwhile (<see cref="NightOnHold"/>; loading or starting another career is safe: a
+    /// new World drops the held night). One-night brackets have no fight week.
+    /// </summary>
+    private void BeforeTheDoors(Core.Model.Event ev, bool live)
+    {
+        LastPause = null;
+        if (_world is null || ev.Format == EventFormat.Tournament) return;
+        // From here until RunEventLive has taken the held night, the world must not be written (NightOnHold).
+        // A retry after a failure (the pause window threw) gets the same report back: nothing is rolled twice.
+        if (_tick.PrepareFightNight(_world, ev) is not { } report) return;
+        _heldNight = ev;
+        if (!report.AnythingHappened) return;
+        var vm = new FightNightPauseViewModel(_world, _tick, ev, report, live);
+        LastPause = vm;
+        if (HeadlessAutoBoot) { HeadlessPauseAnswer?.Invoke(vm); return; }
+        var win = new FightNightPauseWindow { DataContext = vm };
+        if (System.Windows.Application.Current?.MainWindow is { IsLoaded: true } owner) win.Owner = owner;
+        win.ShowDialog();
+    }
+
+    // The card whose fight week was rolled by BeforeTheDoors (null before any).
+    private Core.Model.Event? _heldNight;
+
+    /// <summary>
+    /// A fight night is held between fight week and the card: the tick still holds its generator for this world.
+    /// Read from the tick itself, so it ends exactly when RunEventLive takes the night (or the card is cancelled or
+    /// removed, or another world is loaded) and can never stick. While it holds, nothing may save, autosave or advance
+    /// (a save would keep the rolled card without the generator, and a reload would roll fight week again).
+    /// </summary>
+    // What Save and Advance say while the night is held (reachable after the crash guard's "keep playing" in the pause).
+    private const string NightOnHoldLine = "Tonight's card is waiting at the doors: run it (Watch Live or Sim Result) before saving or moving on.";
+
+    internal bool NightOnHold => _heldNight is { } held && _world is not null && _tick.PreparedFightNight(_world, held) is not null;
+
+    /// <summary>The last fight-night pause shown (null when the night was quiet), for the harness.</summary>
+    internal FightNightPauseViewModel? LastPause { get; private set; }
+
+    /// <summary>Harness only: answers a fight-night pause when there is no window (headless). Null: answer nothing.</summary>
+    internal static Action<FightNightPauseViewModel>? HeadlessPauseAnswer { get; set; }
+
     private void Save()
     {
         if (_world is not { } world || IsSkipping) return;
+        if (NightOnHold) { StatusText = NightOnHoldLine; return; }
 
         // Default the save name to the org so a career's saves sort together.
         string name = world.Get(world.PlayerPromotion)?.Abbreviation.ToLowerInvariant() is { Length: > 0 } abbr
@@ -1098,7 +1233,7 @@ public sealed partial class MainViewModel : ObservableObject
     {
         // Headless render/selftest runs advance time too — never let the
         // harness write into the player's real save directory.
-        if (_world is null || HeadlessAutoBoot) return;
+        if (_world is null || HeadlessAutoBoot || NightOnHold) return;
         try
         {
             SaveGame.Save(_world, Path.Combine(SaveLocator.Ensure(), "autosave.mmasave"));
@@ -1298,7 +1433,7 @@ public sealed partial class MainViewModel : ObservableObject
         IsBracketNight = tonight?.Format == EventFormat.Tournament;
         FightNightLine = tonight is null ? ""
             : IsBracketNight ? $"🔔  FIGHT NIGHT — {tonight.Name}: the bracket is drawn from your roster tonight"
-            : $"🔔  FIGHT NIGHT — {tonight.Name}, {tonight.Card.Count} bout{(tonight.Card.Count == 1 ? "" : "s")}";
+            : $"🔔  FIGHT NIGHT — {tonight.Name}, {tonight.Card.Count} bout{(tonight.Card.Count == 1 ? "" : "s")}  ·  weigh-ins and medicals as the doors open";
 
         RefreshRoster();
         RefreshStandings();
@@ -1326,7 +1461,27 @@ public sealed partial class MainViewModel : ObservableObject
         if (TryoutApplies || Desktop.Windows.Any(w => w.Spec.Id == "tryout")) Tryout.Attach(_world);
         if (Desktop.Windows.Any(w => w.Spec.Id == "briefing")) Briefing.Attach(_world);   // (opening it attaches it)
         RefreshDeskNotes(player);
+        // A "time stopped" line goes once what stopped the clock is dealt with (and never outlives another message).
+        if (_stopLine is { } stop)
+        {
+            if (!ReferenceEquals(_statusText, stop.Line)) _stopLine = null;
+            else if (!stop.Stands(_world)) { _stopLine = null; StatusText = ""; }
+        }
     }
+
+    // The strip's current "time stopped" line and what keeps it true (null when the strip says something else).
+    private (string Line, Func<World, bool> Stands)? _stopLine;
+
+    /// <summary>Put a "time stopped" line on the strip that stands only while <paramref name="stands"/> holds.</summary>
+    private void StopLine(string line, Func<World, bool> stands)
+    {
+        StatusText = line;
+        _stopLine = (_statusText, stands);
+    }
+
+    // A rival's offer that stopped the clock is still the one on the table, unanswered.
+    private static bool OfferStands(World w, RivalOffer bid) =>
+        OfferMarket.LiveFor(w, bid.Fighter) is { State: RivalOfferState.Pending } live && live.Id == bid.Id;
 
     private void RefreshRoster()
     {

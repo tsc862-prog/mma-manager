@@ -53,6 +53,7 @@ public static class CrashGuard
         {
             WriteLog(ex, null);
             Note(now);
+            bool nightHeld = (Application.Current?.MainWindow?.DataContext as MainViewModel)?.NightOnHold == true;
             string? rescue = TryRescueSave();
 
             var owner = Application.Current?.MainWindow;
@@ -62,7 +63,10 @@ public static class CrashGuard
             string what = ex is System.Windows.Markup.XamlParseException
                 ? "A screen failed to open."
                 : "Something went wrong inside the game.";
-            string saved = rescue is null
+            string saved = rescue is null && nightHeld
+                ? "No rescue file was written: tonight's fight night is held at the doors, and a save taken now would hold a half-finished night. "
+                  + "Your last autosave is untouched. Keep playing and run the night (Watch Live or Sim Result) to keep tonight's progress."
+                : rescue is null
                 ? "The game could not write a rescue save. Your last autosave is untouched."
                 : $"Your career was saved to a separate rescue file (your autosave is untouched):\n{rescue}\n\nOpen it with Load Career if you need it.";
             string body =
@@ -130,6 +134,13 @@ public static class CrashGuard
             if (Application.Current?.MainWindow?.DataContext is not MainViewModel vm
                 || vm.LiveWorld is not { } world)
                 return null;
+            // A fight night held between fight week and the card must not be written: the save would keep the rolled
+            // card without the held generator, and loading it would roll fight week again. The autosave stands.
+            if (vm.NightOnHold)
+            {
+                WriteLog(new InvalidOperationException("fight night on hold"), "(rescue save skipped: a fight night was on hold)");
+                return null;
+            }
             string dir = Path.Combine(Dir, "Rescue");
             Directory.CreateDirectory(dir);
             string path = Path.Combine(dir, $"rescue-{DateTime.Now:yyyyMMdd-HHmmss}.mmasave");

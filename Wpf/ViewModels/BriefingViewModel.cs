@@ -310,7 +310,9 @@ public sealed class BriefingViewModel : ObservableObject
         TakeChapters(w, before.Date);
         _collapsed = new(); _collapsedSummary = null;
         _digest = CardDigest(w, before, ev);
-        _digestWindow = $"Tonight at {ev.Name}  ·  {Plural(ev.Card.Count(f => f.Outcome is not null), "bout")}";
+        _digestWindow = ev.Status == EventStatus.Cancelled
+            ? $"{ev.Name}  ·  called off"
+            : $"Tonight at {ev.Name}  ·  {Plural(ev.Card.Count(f => f.Outcome is not null), "bout")}";
         ShowEverything = false;
         Attach(w);
     }
@@ -592,7 +594,8 @@ public sealed class BriefingViewModel : ObservableObject
                 }
                 Lede = bouts == 0
                     ? "There isn't a bout left on the card. The clock waits until it is run — or called off from the card desk."
-                    : $"{Plural(bouts, "bout")} ready to go{Where(w, ev)}. The clock waits for your show: watch it from ringside, or go straight to the results.";
+                    : $"{Plural(bouts, "bout")} ready to go{Where(w, ev)}. The clock waits for your show: watch it from ringside, or go straight to the results. "
+                      + "The weigh-ins and final medicals come as the doors open: if they cost you a bout, you hear it before the first bell, with who could step in.";
                 Art = Poster(w, ev); ArtIsFramed = true;
                 AddMainEventFaces(w, ev);
                 if (WatchTonightCommand is not null) Actions.Add(new BriefingAction("Watch it live ▸", Then(WatchTonightCommand), IsPrimary: true));
@@ -650,6 +653,18 @@ public sealed class BriefingViewModel : ObservableObject
             {
                 var ev = w.Get(new EventId(stop.EventId));
                 if (ev is null) { DrawQuiet(w, "FIGHT NIGHT", "The card is in the books."); return; }
+                if (ev.Status == EventStatus.Cancelled)
+                {
+                    // Nothing was fought: the card fell apart before the doors opened (the Events app's words).
+                    Icon = "Bell"; Tone = CardTone.Bad;
+                    Kicker = $"{ev.Name}  ·  CALLED OFF".ToUpperInvariant();
+                    Headline = $"{ev.Name} was called off.";
+                    Lede = "The card fell apart before the doors opened: nobody was left to fight. Your inbox has who dropped out and why.";
+                    Art = Poster(w, ev); ArtIsFramed = true;
+                    Actions.Add(new BriefingAction("The event ▸", Do(() => OpenEvent?.Invoke(ev.Id.Value)), IsPrimary: true));
+                    Actions.Add(new BriefingAction("Carry on", CarryOnCommand));
+                    return;
+                }
                 Icon = "Trophy"; Tone = CardTone.Good;
                 Kicker = $"{ev.Name}  ·  IN THE BOOKS".ToUpperInvariant();
                 var mainBout = ev.Card.LastOrDefault();

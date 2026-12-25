@@ -868,7 +868,35 @@ public sealed class NegotiationViewModel : ObservableObject
         OfferTotalLine = $"{guaranteed} guaranteed" + (upside.Amount > 0 ? $"  ·  up to {upside} in bonuses" : "");
         OfferTotalTip = $"Commits {guaranteed} guaranteed over {fights} fight{(fights == 1 ? "" : "s")} (purse × fights, plus the signing bonus)"
                         + (upside.Amount > 0 ? $", and up to {upside} more if he wins every fight and takes every performance bonus." : ".");
+        // How far this slip is from his number, by the sim's own count (NegotiationSession.ShortOfHisNumber).
+        var gap = TitlePromise is null || !CanTalk ? (Money?)null : _session.ShortOfHisNumber(BuildOffer());
+        ShortLine = gap is not { } g ? "" : g.Amount <= 0 ? G("Your slip meets his number on money") : G($"Your slip is {g} a fight short of his number");
+        IsShort = gap is { Amount: > 0 };
+        OnPropertyChanged(nameof(IsLastAnswer));
+        OnPropertyChanged(nameof(LastAnswerLine));
+        OnPropertyChanged(nameof(SplitTip));
     }
+
+    private string _shortLine = "";
+    /// <summary>
+    /// The slip against his number in one figure ("Your slip is $4,500 a fight short of his number"), counted as the
+    /// sim counts it: his position is on the table already, so naming the gap tells nothing new. "" once the talks end.
+    /// </summary>
+    public string ShortLine { get => _shortLine; private set { if (Set(ref _shortLine, value)) OnPropertyChanged(nameof(HasShortLine)); } }
+    public bool HasShortLine => _shortLine.Length > 0;
+    private bool _isShort;
+    public bool IsShort { get => _isShort; private set => Set(ref _isShort, value); }
+    public string ShortTip => G("By his count: the purse, the win bonus as he weighs it, and the signing bonus spread over the deal, "
+        + "against his number on these terms. He also wants his length (give or take one), a signing bonus if he asked for one, and enough of it guaranteed.");
+
+    /// <summary>His last point of patience (<see cref="NegotiationSession.IsLastAnswer"/>): the next offer he turns down ends the talks.</summary>
+    public bool IsLastAnswer => CanTalk && NegotiationSession.IsLastAnswer(_view);
+    public string LastAnswerLine => IsLastAnswer
+        ? G("His last answer: one more offer short of his number and he walks. Split the difference stops short of it; “Meet his number and sign” closes the deal.")
+        : "";
+    public string SplitTip => IsLastAnswer
+        ? G("Halves the gap, so it still stops short of his number, and on his last answer anything short ends the talks. “Meet his number and sign” closes it. (Doesn't table it yet.)")
+        : "Halve the gap on every money line (doesn't table it yet)";
 
     // The table's step ($500 today, 250 in an Origins world). A split rounds a half step UP (to his number):
     // splitting 500 and 750 lands on 750, not back on 500 (banker's rounding took 625 to 500 and the button did nothing).

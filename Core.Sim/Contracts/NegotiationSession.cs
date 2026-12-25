@@ -426,9 +426,7 @@ public sealed class NegotiationSession
         // The quoted signing bonus counts on the same per-fight scale as
         // MoneyValue, so meeting their terms exactly is worth exactly 1.0.
         var slip = Slip.Of(offer);
-        decimal needed = DemandPurse(slip).Amount
-                       + Negotiator.WinBonusWeight(_world, _promo.Id) * DemandWinBonus(slip).Amount
-                       + DemandSigning(slip).Amount / Math.Max(1, _exp.DesiredFights);
+        decimal needed = Needed(slip);
         decimal offered = Negotiator.MoneyValue(_world, offer);
         double ratio = needed <= 0 ? 2.0 : (double)(offered / needed);
 
@@ -444,7 +442,7 @@ public sealed class NegotiationSession
         bool guaranteedOk = GuaranteedOk(offer);
         var reactions = React(offer);
 
-        if (ratio >= 0.995 && signingOk && lengthOk && payOk && beatsRival && guaranteedOk)
+        if (ratio >= AcceptRatio && signingOk && lengthOk && payOk && beatsRival && guaranteedOk)
         {
             Outcome = TalkOutcome.Signed;
             return new(TalkVerdict.Accept, Line(AcceptLines), reactions);
@@ -478,9 +476,61 @@ public sealed class NegotiationSession
                     : !guaranteedOk ? $"\"Bonuses are nice. Guaranteed money pays the rent — I need at least {GuaranteedNeeded(offer)} a fight I can count on.\""
                     : !signingOk ? "\"Close on the money — but no signing bonus, no signature.\""
                     : !lengthOk ? $"\"The money can work, but I want a {_exp.DesiredFights}-fight deal.\""
-                    : ratio >= 0.90 ? Line(CloseLines) : Line(MidLines);
+                    // "Almost there" only when one small step really does it; short of that, closer but short, with the figure.
+                    : ratio >= CloseRatio ? Line(CloseLines)
+                    // (the figure is against his number as it stands NOW, after tonight's give)
+                    : ratio >= 0.90 ? Line(NearLines).Replace(GapToken, ShortOf(Needed(slip), offered).ToString())
+                    : Line(MidLines);
+        // One point of patience left: the next refusal ends the talks, and he says so.
+        if (Patience == 1) line = LastWord(line);
         return new(TalkVerdict.Counter, line, reactions);
     }
+
+    /// <summary>At or above this share of his number his counter says one small step closes it ("Almost there").</summary>
+    public const double CloseRatio = 0.97;
+
+    /// <summary>He signs on money at this share of his number (with the other terms right).</summary>
+    public const double AcceptRatio = 0.995;
+
+    /// <summary>
+    /// The talks are open on his last point of patience: the next offer he refuses ends them (every refusal costs
+    /// at least one). His last counter said so (<see cref="LastAnswer"/>).
+    /// </summary>
+    public static bool IsLastAnswer(NegotiationView v) => v.Outcome == TalkOutcome.Open && v.Patience == 1;
+
+    /// <summary>The sentence he adds to a counter that leaves him one point of patience: the next refusal ends the talks.</summary>
+    public const string LastAnswer = "That's my last answer. Meet my number, or I walk.";
+
+    // His counter with the last-answer sentence closing it, inside his quote.
+    private static string LastWord(string line) =>
+        line.EndsWith('"') ? line[..^1].TrimEnd() + " " + LastAnswer + "\"" : line + " \"" + LastAnswer + "\"";
+
+    // The per-fight value his CURRENT number on this slip is worth, on MoneyValue's scale (purse, weighted win
+    // bonus, signing bonus spread over his length): what TableCore measures an offer against.
+    private decimal Needed(Slip slip) =>
+        DemandPurse(slip).Amount
+        + Negotiator.WinBonusWeight(_world, _promo.Id) * DemandWinBonus(slip).Amount
+        + DemandSigning(slip).Amount / Math.Max(1, _exp.DesiredFights);
+
+    /// <summary>Tests: the per-fight value Table measures this offer against (his current number on its terms).</summary>
+    internal decimal NeededFor(ContractOffer offer) => Needed(Slip.Of(offer));
+
+    // How far an offer is under the money he signs for, rounded UP to the table's step (never under-quoted).
+    private Money ShortOf(decimal needed, decimal offered)
+    {
+        decimal gap = needed * (decimal)AcceptRatio - offered;
+        return gap <= 0 ? Money.Zero : new Money(UpToStep(_world, gap));
+    }
+
+    /// <summary>
+    /// How much more a fight <paramref name="offer"/> must be worth to meet his number on money, by the maths
+    /// <see cref="Table"/> judges it with (his current number on the offer's own terms, against the offer's per-fight
+    /// value, purse plus weighted win bonus plus signing bonus spread over his length), rounded up to the table's
+    /// step. Zero exactly when the money would close it; the other terms (length, signing bonus, guaranteed money, a
+    /// rival's paper) are judged apart. Read-only: it costs no round and moves nothing.
+    /// </summary>
+    public Money ShortOfHisNumber(ContractOffer offer) =>
+        ShortOf(Needed(Slip.Of(offer)), Negotiator.MoneyValue(_world, offer));
 
     /// <summary>The player leaves the table — no hard feelings, the door stays open.</summary>
     public void WalkAway()
@@ -741,6 +791,13 @@ public sealed class NegotiationSession
         "\"That's close. Stretch a little and it's done.\"",
         "\"Almost there — find a bit more and I sign today.\"",
     };
+    // Between 90% and CloseRatio: closer, but plainly short — and by how much (GapToken; Line formats {0} itself).
+    private static readonly string[] NearLines =
+    {
+        "\"Closer. You're still about " + GapToken + " a fight short of my number.\"",
+        "\"We're getting there, but not there: about " + GapToken + " a fight short.\"",
+    };
+    private const string GapToken = "#GAP#";
     private static readonly string[] MidLines =
     {
         "\"That's not my number. Come up and I'll listen.\"",

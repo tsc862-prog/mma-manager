@@ -24,6 +24,22 @@ public static class LocalScene
         PrimaryStyle.Kickboxer, PrimaryStyle.Brawler,
     };
 
+    /// <summary>How a discovery's profile accolade opens (<see cref="Discover"/>; read back by <see cref="DiscoveredIn"/>).</summary>
+    public const string DiscoveryAccolade = "Discovered on the local circuit";
+
+    /// <summary>
+    /// Was <paramref name="f"/> an unnamed local who was DISCOVERED in <paramref name="bout"/> — the bout he was billed
+    /// for as "Local Striker" and won his name in? Read-only, off what <see cref="Discover"/> leaves behind: his ledger
+    /// opens on that bout and his profile carries the discovery accolade. False for anyone who was never a local, for a
+    /// local still unnamed, and for every later bout of a discovered one.
+    /// </summary>
+    public static bool DiscoveredIn(Fighter f, FightId bout) =>
+        !f.LocalTalent && f.BoutHistory.Count > 0 && f.BoutHistory[0] == bout
+        && f.Accolades.Any(a => a.Title.StartsWith(DiscoveryAccolade, StringComparison.Ordinal));
+
+    /// <summary>The name an unnamed local is billed under ("Local Striker") — his name before any discovery.</summary>
+    public static string BilledName(Fighter f) => $"Local {Label(f.PrimaryStyle)}";
+
     public static string Label(PrimaryStyle style) => style switch
     {
         PrimaryStyle.Striker => "Striker",
@@ -155,8 +171,8 @@ public static class LocalScene
         if (exciting && f.HomeCity is { } hometown) Geography.Reputation.BumpFighter(world, f, hometown, 5);
         f.Morale = 85;
         f.Accolades.Add(new Accolade(ev.Date, beatPro
-            ? $"Discovered on the local circuit — upset {beaten.FullName} at {ev.Name}"
-            : $"Discovered on the local circuit — stole the show at {ev.Name}"));
+            ? $"{DiscoveryAccolade} — upset {beaten.FullName} at {ev.Name}"
+            : $"{DiscoveryAccolade} — stole the show at {ev.Name}"));
 
         var promo = world.Get(ev.Promotion);
         string scene = world.Get(f.HomeCity ?? default)?.Name ?? "local";
