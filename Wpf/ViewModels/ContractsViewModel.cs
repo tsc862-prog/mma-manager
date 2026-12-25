@@ -429,7 +429,7 @@ public sealed class ContractsViewModel : ObservableObject
             Response = DealWindow.TalksClosed(_world, f)
                 ? Lifers.Gendered(f, $"{f.FullName} walked out — talks are closed, and on {f.Contract!.WindowEndsOn:MMM d} he tests the market.")
                 : Lifers.Gendered(f, $"{f.FullName} walked out — he won't talk again until {cooloff:MMM d}.");
-            OnTalksMoved?.Invoke();   // the briefing and Home say he walked (his window card, the talks-closed line)
+            OnTalksMoved?.Invoke();   // an open briefing says he walked (his window card, the talks-closed line)
         }
         else if (session.RivalOffer is { Final: not null } lodged && session.Outcome != TalkOutcome.TheyWalked)
         {
