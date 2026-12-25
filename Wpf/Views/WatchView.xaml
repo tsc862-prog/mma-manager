@@ -356,6 +356,13 @@
                                                 <Setter Property="FontWeight" Value="Bold" />
                                                 <Setter Property="Margin" Value="12,4,12,10" />
                                             </DataTrigger>
+                                            <!-- A local discovered in the bout just read: his name, once. -->
+                                            <DataTrigger Binding="{Binding Kind}" Value="Reveal">
+                                                <Setter Property="Foreground" Value="{StaticResource Gold}" />
+                                                <Setter Property="FontWeight" Value="SemiBold" />
+                                                <Setter Property="FontStyle" Value="Italic" />
+                                                <Setter Property="Margin" Value="12,-4,12,10" />
+                                            </DataTrigger>
                                         </Style.Triggers>
                                     </Style>
                                 </TextBlock.Style>

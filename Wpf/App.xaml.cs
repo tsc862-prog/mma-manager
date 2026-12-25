@@ -897,6 +897,142 @@ public partial class App : Application
             return;
         }
 
+        // A local discovered on the night, watched live: `MmaManager.Wpf --renderwatchlocal <dir>`.
+        // A founded small house (seed 23) books its one fighter against "Local Grappler", rigged as the
+        // LocalFightTests upset (a hidden-killer local, a gutted pro), and runs it through Watch Live. The broadcast is
+        // stepped line by line: at the local's walkout, at his result, and one line on (the reveal), it checks that no
+        // surface shows his real name before the reveal and every record at a walkout is the record going in, and
+        // writes walkout.png, result.png and revealed.png into <dir>. Exit 1 on a failed check.
+        if (e.Args.Contains("--renderwatchlocal"))
+        {
+            int fails = 0;
+            void Check(bool ok, string what) { Console.WriteLine($"WATCHLOCAL {(ok ? "ok" : "FAIL")}: {what}"); if (!ok) fails++; }
+            try
+            {
+                string dir = e.Args[^1];
+                Directory.CreateDirectory(dir);
+                var win = new MainWindow();
+                var vm = (MainViewModel)win.DataContext;
+                vm.StartWorld(new WorldBuilder.Options
+                {
+                    Seed = 23,
+                    Founding = new WorldBuilder.FoundingSpec { Prestige = 15, Divisions = new[] { MmaManager.Core.Model.WeightClass.Lightweight, MmaManager.Core.Model.WeightClass.Welterweight } },
+                }, "Harness: a small founded house.");
+                var w = vm.LiveWorld!;
+                var promo = w.Get(w.PlayerPromotion)!;
+                var pick = MmaManager.Core.Sim.Contracts.SigningAdvisor.Suggest(w, promo)!;
+                var exp = new MmaManager.Core.Sim.Contracts.FighterValuation().Evaluate(w, pick.Fighter);
+                MmaManager.Core.Sim.Contracts.ContractLifecycle.Sign(w, pick.Fighter, new MmaManager.Core.Model.ContractOffer
+                {
+                    Fighter = pick.Fighter.Id, Promotion = promo.Id,
+                    PursePerFight = exp.AskingPurse, WinBonus = exp.AskingWinBonus, Fights = exp.DesiredFights,
+                }, w.CurrentDate);
+                var mine = pick.Fighter;
+                var booking = new PlayerBooking();
+                var ev = booking.CreateEvent(w, w.CurrentDate);
+                if (!booking.AddLocalBout(w, ev, mine.Id, MmaManager.Core.Model.PrimaryStyle.Grappler, 3, out var why)) throw new InvalidOperationException(why);
+                var local = w.Get(ev.Card[0].BlueCorner)!;
+                string billed = local.FullName;
+                foreach (var set in new Action<int>[]
+                {
+                    v => local.Grappling.SubmissionOffense = v, v => local.Grappling.TakedownOffense = v, v => local.Grappling.TopControl = v,
+                    v => local.Physical.Strength = v, v => local.Physical.Cardio = v, v => local.Physical.Chin = v,
+                    v => local.Striking.StrikingDefense = v, v => local.Grappling.TakedownDefense = v, v => local.Mental.FightIQ = v,
+                    v => local.Mental.Heart = v, v => local.Grappling.SubmissionDefense = v, v => local.Grappling.BottomGame = v,
+                }) set(95);
+                foreach (var set in new Action<int>[]
+                {
+                    v => mine.Physical.Chin = v, v => mine.Grappling.TakedownDefense = v, v => mine.Grappling.SubmissionDefense = v,
+                    v => mine.Physical.Cardio = v, v => mine.Striking.PunchPower = v, v => mine.Striking.KickPower = v,
+                    v => mine.Striking.PunchTechnique = v, v => mine.Physical.Strength = v, v => mine.Mental.Heart = v,
+                    v => mine.Grappling.Scrambling = v, v => mine.Grappling.SubmissionOffense = v, v => mine.Grappling.TakedownOffense = v,
+                    v => mine.Grappling.TopControl = v,
+                }) set(5);
+                // Records going in, for everyone already in the world (the run pads the card with new locals).
+                var before = w.Fighters.Values.ToDictionary(f => f.Id, f => f.Record.ToString());
+                vm.Contracts.OnChanged?.Invoke();          // the shell sees tonight's card: fight night
+                Check(vm.IsFightNight, $"fight night is up for {ev.Name}");
+                vm.WatchTonightCommand.Execute(null);      // Watch Live (headless: no window)
+                string real = local.FullName;
+                var bout = ev.Card.First(x => x.RedCorner == local.Id || x.BlueCorner == local.Id);
+                int bi = ev.Card.IndexOf(bout);
+                Check(bout.Outcome?.Winner == local.Id && !local.LocalTalent && real != billed,
+                    $"the local won and was discovered: billed '{billed}', now '{real}' ({ev.Card.Count} bouts, his is #{bi})");
+                var wv = vm.Watch;
+
+                bool Leaks()
+                {
+                    var hits = wv.Lines.Where(l => l.Text.Contains(real)).Select(l => "line: " + l.Text)
+                        .Concat(wv.CardRows.Where(r => r.Matchup.Contains(real) || (r.Revealed && r.Result.Contains(real))).Select(r => "row: " + r.Matchup + " / " + r.Result))
+                        .Concat(wv.CurrentBout is { } cb && (cb.RedName == real || cb.BlueName == real || (wv.ShowResult && cb.ResultText.Contains(real))) ? new[] { "cage: " + cb.RedName + " vs " + cb.BlueName + " / " + cb.ResultText } : Array.Empty<string>())
+                        .ToList();
+                    foreach (var h in hits) Console.WriteLine("WATCHLOCAL leak " + h);
+                    return hits.Count > 0;
+                }
+                void Render(string name)
+                {
+                    var watchWin = new WatchWindow { DataContext = vm };
+                    var root = (FrameworkElement)watchWin.Content;
+                    if (root is System.Windows.Controls.Panel panel) panel.Background = new SolidColorBrush(Color.FromRgb(0x16, 0x19, 0x1E));
+                    var size = new Size(1500, 950);
+                    root.Measure(size); root.Arrange(new Rect(size)); root.UpdateLayout();
+                    System.Windows.Threading.Dispatcher.CurrentDispatcher.Invoke(System.Windows.Threading.DispatcherPriority.SystemIdle, new Action(() => { }));
+                    root.Measure(size); root.Arrange(new Rect(size)); root.UpdateLayout();
+                    // The commentary as the viewer sees it: scrolled to the latest line.
+                    foreach (var sv in FindAll<System.Windows.Controls.ScrollViewer>(root).ToList())
+                        if (sv.TemplatedParent is System.Windows.Controls.ListBox) { sv.ScrollToEnd(); sv.UpdateLayout(); }
+                    root.Measure(size); root.Arrange(new Rect(size)); root.UpdateLayout();
+                    var rtb = new RenderTargetBitmap(1500, 950, 96, 96, PixelFormats.Pbgra32);
+                    rtb.Render(root);
+                    var enc = new PngBitmapEncoder(); enc.Frames.Add(BitmapFrame.Create(rtb));
+                    string p = Path.Combine(dir, name);
+                    using (var fs = File.Create(p)) enc.Save(fs);
+                    Console.WriteLine("WATCHLOCAL PNG -> " + Path.GetFullPath(p));
+                }
+
+                // Every walkout on the way: the records are the records going in.
+                MmaManager.Wpf.ViewModels.WatchLine? line;
+                while ((line = wv.StepLine()) is not null)
+                {
+                    if (line.Kind == "Header" && line.BoutIndex >= 0 && wv.CurrentBout is { } cb)
+                    {
+                        var f = ev.Card[line.BoutIndex];
+                        // (a filler local minted tonight has no "before" to hold it to: whatever it shows)
+                        string Want(MmaManager.Core.Model.FighterId id, string shown) =>
+                            w.Get(id) is { } x && MmaManager.Core.Sim.Living.LocalScene.DiscoveredIn(x, f.Id) ? "Local circuit"
+                            : before.TryGetValue(id, out var r) ? r : shown;
+                        string wantRed = Want(f.RedCorner, cb.RedRecord), wantBlue = Want(f.BlueCorner, cb.BlueRecord);
+                        Check(cb.RedRecord == wantRed && cb.BlueRecord == wantBlue,
+                            $"walkout #{line.BoutIndex} {cb.RedName} ({cb.RedRecord}) vs {cb.BlueName} ({cb.BlueRecord}): records going in ({wantRed} / {wantBlue}; now {w.Get(f.RedCorner)?.Record} / {w.Get(f.BlueCorner)?.Record})");
+                    }
+                    if (line.BoutIndex == bi && line.Kind == "Header")
+                    {
+                        Check(!Leaks(), $"at his walkout the real name is nowhere ({wv.CurrentBout?.RedName} vs {wv.CurrentBout?.BlueName})");
+                        Check(wv.CurrentBout?.BlueName == billed || wv.CurrentBout?.RedName == billed, $"he walks out as '{billed}'");
+                        Render("walkout.png");
+                    }
+                    if (line.BoutIndex == bi && line.Kind == "Result")
+                    {
+                        Check(!Leaks(), $"at his result the real name is nowhere: '{line.Text}' / cage '{wv.CurrentBout?.ResultText}'");
+                        int tinted = wv.Lines.Count(l => l.BoutIndex == bi && l.Kind == "Action" && l.Segments.Any(s => s.Corner != ' ' && s.Text == billed));
+                        Check(tinted > 0, $"his play-by-play lines carry his corner colour ({tinted} lines name '{billed}' in colour)");
+                        Render("result.png");
+                        var next = wv.StepLine();
+                        Check(next?.Kind == "Reveal" && next.Text.Contains(real), $"the next line names him: '{next?.Text}'");
+                        Check(wv.CurrentBout?.BlueName == real || wv.CurrentBout?.RedName == real, $"the cage panel now reads {wv.CurrentBout?.RedName} vs {wv.CurrentBout?.BlueName}");
+                        Check(wv.CardRows.Any(r => r.Matchup.Contains(real)), "the running order now carries his name");
+                        Check(next?.Segments.Any(s => s.Corner != ' ' && s.Text == real) == true, "the reveal line names him in his corner colour");
+                        Render("revealed.png");
+                    }
+                }
+                Console.WriteLine($"WATCHLOCAL strip: '{vm.StatusText}'");
+            }
+            catch (Exception ex) { Console.WriteLine("WATCHLOCAL FAIL: " + ex); fails++; }
+            Console.WriteLine(fails == 0 ? "WATCHLOCAL OK" : $"WATCHLOCAL FAIL: {fails} checks");
+            Environment.Exit(fails == 0 ? 0 : 1);
+            return;
+        }
+
         // Render the live-broadcast Watch screen: `MmaManager.Wpf --renderwatch <path>`.
         if (e.Args.Contains("--renderwatch"))
         {
@@ -1117,7 +1253,7 @@ public partial class App : Application
         }
 
         // THE TABLE (the negotiation window) in one of its states:
-        // `MmaManager.Wpf --rendertable <none|talked|endofdeal|broke|freeagent|letgo|lodged|cameback|notenough|promises|wary> [--afc] <path>`.
+        // `MmaManager.Wpf --rendertable <none|talked|lastanswer|endofdeal|broke|freeagent|letgo|lodged|cameback|notenough|promises|wary> [--afc] <path>`.
         // promises: an AFC contender who wants a belt, re-signing, with a title shot and a matching right
         // on the slip (then his number is met and signed, and the signing line printed); wary: the same
         // with a promise to someone else broken in public a month ago.
@@ -1277,6 +1413,21 @@ public partial class App : Application
 
                 var session = MmaManager.Core.Sim.Contracts.NegotiationSession.Resume(w, who, mine, exp);
                 var roomVm = new NegotiationViewModel(w, who, mine, exp, session, renewal: who.Contract?.Promotion == mine.Id);
+                // lastanswer: short offers tabled until his patience is on its last point (the LAST ANSWER state).
+                if (scenario == "lastanswer")
+                {
+                    for (int tries = 0; tries < 6 && roomVm.CanTalk && !roomVm.IsLastAnswer; tries++)
+                    {
+                        var his = session.View(roomVm.OfferExclusive, false).Position;
+                        roomVm.OfferPurse = Math.Ceiling(his.PursePerFight.Amount * 0.92m / 500m) * 500m;
+                        roomVm.OfferWinBonus = his.WinBonus.Amount;
+                        roomVm.OfferSigningBonus = his.SigningBonus.Amount;
+                        roomVm.OfferFights = his.Fights;
+                        roomVm.TableOfferCommand.Execute(null);
+                    }
+                    Console.WriteLine($"RENDERTABLE lastanswer: last answer {roomVm.IsLastAnswer} | '{roomVm.LastAnswerLine}' | short '{roomVm.ShortLine}' | split tip '{roomVm.SplitTip}'");
+                    if (!roomVm.IsLastAnswer) { Console.Error.WriteLine("RENDERTABLE lastanswer FAIL: never reached the last point"); Shutdown(1); return; }
+                }
                 if (scenario is "lodged" or "notenough" or "talked")
                 {
                     var his = session.View(roomVm.OfferExclusive, false).Position;
@@ -2207,6 +2358,52 @@ public partial class App : Application
                                       + $"opens '{vm.Mail.Selected?.Subject}' in {vm.Mail.FolderKey}; "
                                       + $"matches {ReferenceEquals(vm.Mail.Selected?.Model, MailViewModel.LetterFor(lw, call))}");
                     Layout();
+                }
+                // --stipend (inbox | fighter): one of yours whose stipend would buy a better room. The inbox opens his
+                // "wants a bigger camp" letter (planted as the sim words it); the fighter app opens his profile. Either way
+                // the confirm the button asks is drawn to <path>-confirm.png (never shown as a dialog here).
+                if (e.Args.Contains("--stipend"))
+                {
+                    var w = vm.LiveWorld!;
+                    var promo = w.Get(w.PlayerPromotion)!;
+                    var who = w.RosterOf(promo.Id).Where(f => f.Status == MmaManager.Core.Model.FighterStatus.Active && !f.CampStipend)
+                        .OrderBy(f => f.Id.Value).FirstOrDefault(f => MmaManager.Core.Sim.Living.Camps.StipendPreview(w, promo, f) is not null);
+                    var nobody = w.RosterOf(promo.Id).Where(f => f.Status == MmaManager.Core.Model.FighterStatus.Active && !f.CampStipend)
+                        .OrderBy(f => f.Id.Value).FirstOrDefault(f => MmaManager.Core.Sim.Living.Camps.StipendPreview(w, promo, f) is null);
+                    if (e.Args.Contains("--noroom") && nobody is not null) who = nobody;
+                    if (who is null) throw new InvalidOperationException("nobody on the roster has a stipend room to preview");
+                    var quote = MmaManager.Core.Sim.Living.Camps.StipendPreview(w, promo, who);
+                    Console.WriteLine($"RENDERAPP stipend: {who.FullName} at {(who.Camp is { } c0 ? w.Get(c0)?.Name : "no camp")} -> {quote?.Camp.Name ?? "no room"} {quote?.MonthlyFee}/mo");
+                    if (appId == "inbox")
+                    {
+                        MmaManager.Core.Sim.Living.Mail.Post(w, w.CurrentDate, MmaManager.Core.Model.MailCategory.FighterRequest, who.FullName,
+                            $"{who.FullName} wants a bigger camp",
+                            "\"The room I'm in has taken me as far as it can. Put me somewhere serious and I'll show you what I've got.\" "
+                            + "Pay their camp stipend from the fighter profile — better coaching, and they'll remember who sent them.", aboutFighter: who.Id);
+                        vm.Mail.Attach(w);
+                        vm.Mail.ShowFolder(MailFolder.Everything);
+                        vm.Mail.Selected = vm.Mail.Letters.FirstOrDefault(l => l.Subject == $"{who.FullName} wants a bigger camp");
+                        Console.WriteLine($"RENDERAPP stipend letter: '{vm.Mail.Selected?.Subject}' note '{vm.Mail.Selected?.ActionNote}' — actions: {string.Join(" | ", vm.Mail.Selected?.Actions.Select(a => a.Text) ?? Array.Empty<string>())}");
+                    }
+                    else vm.OpenFighter(who.Id.Value);
+                    Console.WriteLine($"RENDERAPP stipend button: '{vm.CampButtonText}' enabled {vm.ToggleCampStipendCommand.CanExecute(null)} (profile on {vm.SelectedFighter?.Name})");
+                    Layout();
+                    if (vm.StipendQuestion(who) is var (sh, sb, sd, sc))
+                    {
+                        Console.WriteLine($"RENDERAPP stipend confirm: {sh} | {sb} | {sd} | [{sc}]");
+                        var dlg = new MessageWindow(sh, sb, sd, severe: true, confirm: sc, keep: "Not now");
+                        var droot = (FrameworkElement)dlg.Content;
+                        droot.Measure(new Size(480, double.PositiveInfinity));
+                        var dsize = new Size(480, Math.Ceiling(droot.DesiredSize.Height));
+                        droot.Arrange(new Rect(dsize)); droot.UpdateLayout();
+                        var drtb = new RenderTargetBitmap((int)dsize.Width, (int)dsize.Height, 96, 96, PixelFormats.Pbgra32);
+                        drtb.Render(droot);
+                        var denc = new PngBitmapEncoder(); denc.Frames.Add(BitmapFrame.Create(drtb));
+                        string pth = e.Args[^1];
+                        string dp = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(pth))!, Path.GetFileNameWithoutExtension(pth) + "-confirm.png");
+                        using (var dfs = File.Create(dp)) denc.Save(dfs);
+                        Console.WriteLine("RENDERAPP STIPEND CONFIRM OK -> " + dp);
+                    }
                 }
                 if (e.Args.Contains("--letter"))
                 {
@@ -3508,6 +3705,100 @@ public partial class App : Application
                     Console.WriteLine($"Inbox decision '{message.Subject}' (after {weeks} weeks): passed from the letter -> resolved {resolved}, " +
                                       $"letter now says '{after?.ActionNote}', still open {keptOpen}");
                     if (!resolved || !letterSays || !keptOpen) throw new InvalidOperationException("the inbox action did not resolve the desk decision");
+                }
+
+                // Playtest batch 2 (2026-12-24): the plan form's date never reads as a booked card moving; a card
+                // watched live leaves the strip saying it is in the books (not "time stopped ... tonight"); a card
+                // that fell apart is called off on every surface, never "in the books"; an open briefing drops a
+                // deal item the moment the deal is signed from it; the stipend asks with the room and the fee.
+                {
+                    var w = vm.LiveWorld!;
+                    // Book a one-bout card from the plan form two weeks out (any division with a pairing).
+                    MmaManager.Core.Model.Event? BookFromForm(int days)
+                    {
+                        bk.NewEventDate = w.CurrentDate.AddDays(days).ToDateTime(TimeOnly.MinValue);
+                        bk.NewEventCommand.Execute(null);
+                        var made = bk.SelectedEvent?.Model;
+                        foreach (var div in bk.Divisions.ToList())
+                        {
+                            bk.SelectedDivision = div;
+                            if (bk.RedOptions.Count == 0) continue;
+                            bk.SelectedRed = bk.RedOptions[0];
+                            if (bk.BlueOptions.Count > 0) { bk.SelectedBlue = bk.BlueOptions[0]; bk.AddBoutCommand.Execute(null); break; }
+                        }
+                        return made?.Card.Count > 0 ? made : null;
+                    }
+                    void ToItsNight(MmaManager.Core.Model.Event card)
+                    {
+                        for (int wk = 0; wk < 8 && !(vm.IsFightNight && w.CurrentDate >= card.Date); wk++)
+                        {
+                            if (vm.IsFightNight) vm.SimTonightCommand.Execute(null);   // (another card of ours due first)
+                            else vm.AdvanceWeekCommand.Execute(null);
+                        }
+                    }
+
+                    // 6. Booked from the form: the form moves on past it. Then put the form's date back ON the card's
+                    // night (the old default) and reach that night: the roll-over is routine, never red.
+                    var formCard = BookFromForm(14) ?? throw new InvalidOperationException("could not book a card from the plan form");
+                    Console.WriteLine($"Plan form after booking {formCard.Name} ({formCard.Date:d MMM}): form date {bk.NewEventDate:d MMM} (past the card {DateOnly.FromDateTime(bk.NewEventDate) > formCard.Date})");
+                    if (DateOnly.FromDateTime(bk.NewEventDate) <= formCard.Date) throw new InvalidOperationException("the plan form's date was left on the card just booked");
+                    bk.NewEventDate = formCard.Date.ToDateTime(TimeOnly.MinValue);
+                    ToItsNight(formCard);
+                    Console.WriteLine($"Fight night of a card booked from the form ({formCard.Name}, {w.CurrentDate:d MMM}): desk error={bk.StatusIsError} status='{bk.Status}' | strip '{vm.StatusText}'");
+                    if (bk.StatusIsError || bk.Status.Contains("planned date")) throw new InvalidOperationException("the plan form's routine date roll-over was reported as an error on fight night");
+
+                    // 5. Watched live: the strip leaves "time stopped ... is tonight" and says the card is in the books.
+                    bool stopShown = vm.StatusText.Contains($"{formCard.Name} is tonight");
+                    vm.WatchTonightCommand.Execute(null);
+                    Console.WriteLine($"After watching {formCard.Name} live: stop line was up {stopShown}, strip now '{vm.StatusText}' (status {formCard.Status})");
+                    if (vm.StatusText.Contains("Time stopped") || vm.StatusText.Contains("is tonight") || !vm.StatusText.Contains($"{formCard.Name} is in the books"))
+                        throw new InvalidOperationException("the strip still says time stopped after the card was watched");
+
+                    // 7. A card that falls apart: its only bout gone on the night, through Sim and through Watch.
+                    foreach (bool live in new[] { false, true })
+                    {
+                        var doomed = BookFromForm(7) ?? throw new InvalidOperationException("could not book a card to cancel");
+                        ToItsNight(doomed);
+                        doomed.Card.Clear();   // (harness: the pullout that empties it; the sim cancels it on the night)
+                        if (live) vm.WatchTonightCommand.Execute(null); else vm.SimTonightCommand.Execute(null);
+                        vm.Briefing.Attach(w);
+                        string[] surfaces = { vm.StatusText, vm.Briefing.Headline, vm.Briefing.Kicker, vm.Briefing.Lede, bk.Status, vm.Watch.Title };
+                        Console.WriteLine($"Called off ({(live ? "watch" : "sim")}): {doomed.Name} status {doomed.Status} | strip '{vm.StatusText}' | briefing '{vm.Briefing.Kicker}: {vm.Briefing.Headline}' | desk '{bk.Status}' | moment {vm.Moments.IsShowing}");
+                        if (doomed.Status != MmaManager.Core.Model.EventStatus.Cancelled) throw new InvalidOperationException("the emptied card did not cancel");
+                        if (surfaces.Any(s => s.Contains("in the books") && s.Contains(doomed.Name)) || vm.Moments.IsShowing
+                            || !vm.StatusText.Contains("called off") || !vm.Briefing.Headline.Contains("called off"))
+                            throw new InvalidOperationException("a cancelled card was reported as in the books (or not as called off)");
+                    }
+
+                    // 2. The open briefing after a renewal made through its own "Talk terms": the deal item goes.
+                    var promoP = w.Get(w.PlayerPromotion)!;
+                    var renew = w.RosterOf(promoP.Id).Where(f => f.Status == MmaManager.Core.Model.FighterStatus.Active && f.Contract is { FightsRemaining: > 1 }
+                                                                   && !MmaManager.Core.Sim.Contracts.DealWindow.InWindow(w, f))
+                        .OrderBy(f => f.Id.Value).First();
+                    foreach (var other in w.RosterOf(promoP.Id).Where(f => f.Contract is { FightsRemaining: 1 })) other.Contract!.FightsRemaining = 2;   // (his alone)
+                    renew.Contract!.FightsRemaining = 1;
+                    vm.Desktop.Open("briefing");
+                    string item = $"{renew.FirstName} {renew.LastName}: last fight on the deal";
+                    bool listed = vm.Briefing.Waiting.Any(i => i.Text == item) || vm.Briefing.Headline.Contains(renew.LastName);
+                    var talk = vm.Briefing.Waiting.FirstOrDefault(i => i.Text == item)?.Command;
+                    if (talk is not null) talk.Execute(null); else vm.NegotiateFighterCommand.Execute(renew.Id.Value);
+                    bool inked = vm.Contracts.SignAtTheirTerms();   // the table's sign, headless
+                    bool gone = !vm.Briefing.Waiting.Any(i => i.Text == item);
+                    Console.WriteLine($"Briefing open over a renewal: '{item}' listed {listed} (via its own link {talk is not null}); signed {inked} ({renew.Contract?.FightsRemaining} fights now); item gone from the open briefing {gone}");
+                    if (!listed || !inked || !gone) throw new InvalidOperationException("the open briefing kept a deal item after the deal was signed from it");
+
+                    // 3. The stipend: the question names the room and the fee the click will bill.
+                    var payer = w.RosterOf(promoP.Id).Where(f => f.Status == MmaManager.Core.Model.FighterStatus.Active && !f.CampStipend)
+                        .OrderBy(f => f.Id.Value).FirstOrDefault(f => MmaManager.Core.Sim.Living.Camps.StipendPreview(w, promoP, f) is not null);
+                    if (payer is not null && MmaManager.Core.Sim.Living.Camps.StipendPreview(w, promoP, payer) is { } quote && vm.StipendQuestion(payer) is var (sh, sb, sd, _))
+                    {
+                        bool says = sb.Contains(quote.Camp.Name) && sb.Contains(quote.MonthlyFee.ToString()) && sd.Contains("loyalty");
+                        vm.PayStipendCommand.Execute(payer.Id.Value);   // (harness: no dialog, goes ahead)
+                        bool same = payer.CampStipend && payer.Camp == quote.Camp.Id;
+                        Console.WriteLine($"Stipend for {payer.FullName}: asks '{sh}' / '{sb}' (names room and fee {says}); paid into the quoted room {same}; strip '{vm.StatusText}'");
+                        if (!says || !same) throw new InvalidOperationException("the stipend confirm did not match what the click did");
+                    }
+                    else Console.WriteLine("Stipend: nobody on this roster has a better room with space (button says so).");
                 }
 
                 var bookedId = bk.SelectedEvent?.Model.Id;

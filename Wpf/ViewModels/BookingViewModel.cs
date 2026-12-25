@@ -362,7 +362,7 @@ public sealed partial class BookingViewModel : ObservableObject
 
         var today = world.CurrentDate.ToDateTime(TimeOnly.MinValue);
         var dropped = new List<string>();
-        string? dateMoved = null;   // the plan form's routine roll-over (Restore decides how loudly to say it)
+        string? dateMoved = null;   // the plan form's routine roll-over (Restore says it as an aside, if at all)
         if (!sameWorld)
         {
             _ask = null;
@@ -375,7 +375,7 @@ public sealed partial class BookingViewModel : ObservableObject
         else if (DateOnly.FromDateTime(NewEventDate) <= world.CurrentDate)
         {
             NewEventDate = today.AddDays(21);
-            dateMoved = $"the planned date had passed, so it moved to {NewEventDate:d MMM yyyy}";
+            dateMoved = "moved";
         }
 
         _quiet = true;
@@ -432,6 +432,11 @@ public sealed partial class BookingViewModel : ObservableObject
         {
             var goneEvent = _world?.Get(gone);
             if (goneEvent?.Status == EventStatus.Completed) finished = goneEvent.Name;
+            // Called off: bad news, said as it is (the Events app's words on its night), never "in the books".
+            else if (goneEvent is { Status: EventStatus.Cancelled } off)
+                dropped.Add(_world is { } cw && off.Date <= cw.CurrentDate
+                    ? $"{off.Name} was called off — the card fell apart before the doors opened"
+                    : $"{off.Name} was called off");
             else dropped.Add($"{goneEvent?.Name ?? "the card you had open"} is no longer on your schedule");
         }
         ev ??= UpcomingEvents.FirstOrDefault();
@@ -470,13 +475,15 @@ public sealed partial class BookingViewModel : ObservableObject
         if (SelectedRed is not null && SelectedBlue is not null) IsTitleBout = keep.Title;
         if (RoundsOptions.Contains(keep.Rounds) && !_houseRulesMoved) SelectedRounds = keep.Rounds;
 
+        // The plan form's default date rolling on is routine, never news about a booked card: a neutral aside
+        // that names the form, and only beside something else worth saying.
+        string aside = dateMoved is null ? "" : $" The new-card form's date moved on to {NewEventDate:d MMM yyyy}.";
         if (finished is null)
         {
-            // No card ran: everything that moved is a change to flag, as it always was.
-            if (dateMoved is not null) dropped.Insert(0, dateMoved);
+            // No card ran: a real change (a pick gone, a card called off) is flagged, as it always was.
             dropped.AddRange(corners);
             if (dropped.Count > 0)
-                Err("Things changed since you last looked: " + string.Join("; ", dropped) + ".");
+                Err("Things changed since you last looked: " + string.Join("; ", dropped) + "." + aside);
         }
         else
         {
@@ -484,7 +491,6 @@ public sealed partial class BookingViewModel : ObservableObject
             // roll-over is a neutral aside. Only a real surprise (a card cancelled, a division emptied)
             // still goes red.
             string done = $"{finished} is in the books. ";
-            string aside = dateMoved is null ? "" : $" The plan form's date moved on to {NewEventDate:d MMM yyyy}.";
             if (dropped.Count > 0)
                 Err(done + "Things changed since you last looked: " + string.Join("; ", dropped) + "." + aside);
             else
@@ -604,6 +610,8 @@ public sealed partial class BookingViewModel : ObservableObject
         var ev = _booking.TryCreateEvent(_world, date, out var refused, name: null, tier: SelectedTier, city: SelectedCity?.Id);
         if (ev is null) { Err(refused ?? "That night can't go on the calendar."); return; }
         RefreshUpcoming();
+        // The form's next default sits past the card just made, so it never "passes" on that card's own night.
+        NewEventDate = ev.Date.AddDays(21).ToDateTime(TimeOnly.MinValue);
         SelectedEvent = UpcomingEvents.FirstOrDefault(r => r.Model.Id == ev.Id);
         Rail = DeskRail.Night;
         View = DeskView.Card;

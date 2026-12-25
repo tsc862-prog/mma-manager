@@ -134,7 +134,12 @@
                                 </Border>
                                 <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center" Background="Transparent"
                                             ToolTip="{Binding IsWoman, Converter={StaticResource Pronouns}, ConverterParameter='Rounds of goodwill left before he walks out'}">
-                                    <TextBlock Text="Patience" Foreground="{StaticResource TextSecondary}" FontSize="11.5" Margin="0,0,7,0" VerticalAlignment="Center" />
+                                    <TextBlock Text="Patience" Foreground="{StaticResource TextSecondary}" FontSize="11.5" Margin="0,0,7,0" VerticalAlignment="Center"
+                                               Visibility="{Binding IsLastAnswer, Converter={StaticResource InverseBoolToVis}}" />
+                                    <!-- One point left: the label itself turns (the row has no room for a tag beside it) -->
+                                    <TextBlock Text="Last answer" Foreground="{StaticResource ToneBad}" FontSize="11.5" FontWeight="Bold" Margin="0,0,7,0"
+                                               VerticalAlignment="Center" ToolTip="{Binding LastAnswerLine}"
+                                               Visibility="{Binding IsLastAnswer, Converter={StaticResource BoolToVis}}" />
                                     <ItemsControl ItemsSource="{Binding PatienceDots}" VerticalAlignment="Center">
                                         <ItemsControl.ItemsPanel>
                                             <ItemsPanelTemplate><StackPanel Orientation="Horizontal" /></ItemsPanelTemplate>
@@ -181,6 +186,12 @@
             <!-- What you can do: always in view, under the paperwork -->
             <Border DockPanel.Dock="Bottom" BorderBrush="{StaticResource PanelEdge}" BorderThickness="0,1,0,0" Padding="0,12,0,0" Margin="0,8,0,0">
                     <StackPanel>
+                    <!-- The slip against his number, in one figure (the sim's count); on his last answer, the warning -->
+                    <TextBlock Text="{Binding ShortLine}" Style="{StaticResource Text.Note}" FontWeight="SemiBold" Margin="0,0,0,4"
+                               Cursor="Help" ToolTip="{Binding ShortTip}"
+                               Visibility="{Binding HasShortLine, Converter={StaticResource BoolToVis}}" />
+                    <TextBlock Text="{Binding LastAnswerLine}" Style="{StaticResource Text.Note}" Foreground="{StaticResource ToneBad}" TextWrapping="Wrap" Margin="0,0,0,6"
+                               Visibility="{Binding IsLastAnswer, Converter={StaticResource BoolToVis}}" />
                     <WrapPanel>
                         <Button Content="Table the offer" Command="{Binding TableOfferCommand}" Style="{StaticResource Button.Primary}" Margin="0,0,8,8"
                                 ToolTip="{Binding IsWoman, Converter={StaticResource Pronouns}, ConverterParameter='Slide the slip across and hear his answer'}" />
@@ -188,7 +199,7 @@
                         <Button Content="{Binding IsWoman, Converter={StaticResource Pronouns}, ConverterParameter='Meet his number and sign'}" Command="{Binding MeetTermsCommand}" Style="{StaticResource Button.Soft}" Margin="0,0,8,8"
                                 ToolTip="{Binding IsWoman, Converter={StaticResource Pronouns}, ConverterParameter='Write in his current number and table it. He signs on the spot: the deal is done and the talks close.'}" />
                         <Button Content="Split the difference" Command="{Binding SplitCommand}" Style="{StaticResource Button.Ghost}" Margin="0,0,8,8"
-                                ToolTip="Halve the gap on every money line (doesn't table it yet)" />
+                                ToolTip="{Binding SplitTip}" />
                         <Button Content="{Binding PutInWritingText}" Command="{Binding PutInWritingCommand}" Style="{StaticResource Button.Soft}" Margin="0,0,8,8"
                                 Visibility="{Binding CanPutInWriting, Converter={StaticResource BoolToVis}}"
                                 ToolTip="{Binding IsWoman, Converter={StaticResource Pronouns}, ConverterParameter='Lodge this slip as your final offer: he weighs it against their paper, they get one chance to come back, and you hear within the week. Asks first.'}" />

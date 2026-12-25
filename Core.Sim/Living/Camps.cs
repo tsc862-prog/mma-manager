@@ -360,21 +360,46 @@ public static class Camps
     /// </summary>
     public static Camp? PayStipend(World world, Promotion promo, Fighter f)
     {
+        var target = StipendTarget(world, f);
+        if (target is null) return null;
+
+        f.Camp = target.Id;
+        f.CampStipend = true;
+        f.Loyalty = Math.Min(100, f.Loyalty + StipendLoyalty);   // you paid for their corner
+        return target;
+    }
+
+    // The room a stipend buys him: the best-coached camp in his home region with space that is clearly
+    // (more than 5 points of coaching) better than his own. Null when no such room has a place.
+    private static Camp? StipendTarget(World world, Fighter f)
+    {
         double currentQuality = f.Camp is { } cur ? world.Get(cur)?.CoachQuality ?? 0 : 0;
         var counts = CountByCamp(world);
-        var target = world.Camps.Values
+        return world.Camps.Values
             .Where(c => c.Id != f.Camp && c.CoachQuality > currentQuality + 5
                         && counts.GetValueOrDefault(c.Id) < c.Capacity
                         && world.Get(c.City)?.Region == f.Nationality)
             .OrderByDescending(c => c.CoachQuality)
             .FirstOrDefault();
-        if (target is null) return null;
-
-        f.Camp = target.Id;
-        f.CampStipend = true;
-        f.Loyalty = Math.Min(100, f.Loyalty + 8);   // you paid for their corner
-        return target;
     }
+
+    /// <summary>What a stipend at <paramref name="camp"/> bills <paramref name="promo"/> each month (half at its own sponsored camp).</summary>
+    public static Money StipendFee(Promotion promo, Camp camp) =>
+        new(camp.MonthlyFee.Amount * (promo.SponsoredCamp == camp.Id ? 0.5m : 1m));
+
+    /// <summary>What paying a stipend would do, read before the click: the room he moves to and its monthly bill.</summary>
+    public sealed record StipendQuote(Camp Camp, Money MonthlyFee);
+
+    /// <summary>
+    /// The preview of <see cref="PayStipend"/>: the same room it would move him to and the fee
+    /// <see cref="ChargeMonthly"/> would bill for it, or null exactly when PayStipend would find no better room with
+    /// space. Read-only.
+    /// </summary>
+    public static StipendQuote? StipendPreview(World world, Promotion promo, Fighter f) =>
+        StipendTarget(world, f) is { } camp ? new StipendQuote(camp, StipendFee(promo, camp)) : null;
+
+    /// <summary>The loyalty paying a stipend buys him on the day, and what stopping it later costs (<see cref="StopStipend"/>).</summary>
+    public const int StipendLoyalty = 8, StopStipendLoyalty = 5;
 
     /// <summary>Stop paying: the fighter drops back to whatever room takes them, and remembers that too.</summary>
     public static void StopStipend(World world, Fighter f)
@@ -383,7 +408,7 @@ public static class Camps
         if (f.Contract is { } c && world.Get(c.Promotion) is { } payer)
             Contracts.Lifers.BreakByDecision(world, f, $"{payer.Abbreviation} stopped paying for his corner", world.CurrentDate);
         f.CampStipend = false;
-        f.Loyalty = Math.Max(0, f.Loyalty - 5);
+        f.Loyalty = Math.Max(0, f.Loyalty - StopStipendLoyalty);
         f.Camp = PickCamp(world, f, CountByCamp(world));   // back to the local scene
     }
 
@@ -499,8 +524,7 @@ public static class Camps
             {
                 if (!f.CampStipend || f.Status == FighterStatus.Retired) continue;
                 if (f.Camp is not { } id || world.Get(id) is not { } camp) { f.CampStipend = false; continue; }
-                decimal fee = camp.MonthlyFee.Amount * (promo.SponsoredCamp == camp.Id ? 0.5m : 1m);
-                Finance.Ledger.Expense(promo, date, FinanceCategory.CampFees, new Money(fee), $"Camp stipend — {f.FullName} at {camp.Name}");
+                Finance.Ledger.Expense(promo, date, FinanceCategory.CampFees, StipendFee(promo, camp), $"Camp stipend — {f.FullName} at {camp.Name}");
                 f.Loyalty = Math.Min(100, f.Loyalty + 1);   // the org invests in them, and they know it
             }
 

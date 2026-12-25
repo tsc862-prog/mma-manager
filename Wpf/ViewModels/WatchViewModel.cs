@@ -4,6 +4,7 @@ using System.Windows.Media;
 using System.Windows.Threading;
 using MmaManager.Core.Model;
 using MmaManager.Core.Sim.Flavor;
+using MmaManager.Core.Sim.Living;
 using MmaManager.Wpf.Mvvm;
 
 namespace MmaManager.Wpf.ViewModels;
@@ -26,16 +27,45 @@ public sealed class WatchLine
 /// billing), a pre-fight tale of the tape, the judges' card filling in round by
 /// round, and the result block the broadcast reveals when it's over.
 /// </summary>
-public sealed class WatchBoutCard
+public sealed class WatchBoutCard : ObservableObject
 {
-    public required string RedName { get; init; }
-    public required string BlueName { get; init; }
+    /// <summary>The corners as they were billed at the walkout (an unnamed local is "Local Striker").</summary>
+    public required string RedBilled { get; init; }
+    public required string BlueBilled { get; init; }
+    public required ImageSource? RedBilledBody { get; init; }
+    public required ImageSource? BlueBilledBody { get; init; }
+    public required string BilledResult { get; init; }
+
+    /// <summary>A local discovered in this bout: his real name, look and result line, once the broadcast reveals him.</summary>
+    public string? RedRevealed { get; init; }
+    public string? BlueRevealed { get; init; }
+    public ImageSource? RedRevealedBody { get; init; }
+    public ImageSource? BlueRevealedBody { get; init; }
+    public string? RevealedResult { get; init; }
+
+    private bool _namesRevealed;
+    /// <summary>The broadcast has read the discovery line: the panel shows his real name from here.</summary>
+    public bool NamesRevealed
+    {
+        get => _namesRevealed;
+        set
+        {
+            if (!Set(ref _namesRevealed, value)) return;
+            OnPropertyChanged(nameof(RedName)); OnPropertyChanged(nameof(BlueName));
+            OnPropertyChanged(nameof(RedBody)); OnPropertyChanged(nameof(BlueBody));
+            OnPropertyChanged(nameof(ResultText));
+        }
+    }
+
+    public string RedName => NamesRevealed && RedRevealed is { } n ? n : RedBilled;
+    public string BlueName => NamesRevealed && BlueRevealed is { } n ? n : BlueBilled;
+    public ImageSource? RedBody => NamesRevealed && RedRevealed is not null ? RedRevealedBody : RedBilledBody;
+    public ImageSource? BlueBody => NamesRevealed && BlueRevealed is not null ? BlueRevealedBody : BlueBilledBody;
+    public string ResultText => NamesRevealed && RevealedResult is { } r ? r : BilledResult;
+
     public required string RedRecord { get; init; }
     public required string BlueRecord { get; init; }
-    public required ImageSource? RedBody { get; init; }
-    public required ImageSource? BlueBody { get; init; }
     public required string Billing { get; init; }
-    public required string ResultText { get; init; }
     public required string Stars { get; init; }
     public required IReadOnlyList<TaleRow> Stats { get; init; }
 
@@ -67,13 +97,32 @@ public sealed class WatchBoutCard
 public sealed class WatchCardRow : ObservableObject
 {
     public required string Order { get; init; }
-    public required string Matchup { get; init; }
+    public required string BilledMatchup { get; init; }
     public required string Billing { get; init; }
-    public required string Result { get; init; }
+    public required string BilledResult { get; init; }
     public required string Stars { get; init; }
+
+    /// <summary>The same with a discovered local's real name (null when nobody in the bout was discovered).</summary>
+    public string? RevealedMatchup { get; init; }
+    public string? RevealedResult { get; init; }
+
+    public string Matchup => NamesRevealed && RevealedMatchup is { } m ? m : BilledMatchup;
+    public string Result => NamesRevealed && RevealedResult is { } r ? r : BilledResult;
 
     private bool _revealed;
     public bool Revealed { get => _revealed; set => Set(ref _revealed, value); }
+
+    private bool _namesRevealed;
+    /// <summary>The broadcast has named the local discovered in this bout.</summary>
+    public bool NamesRevealed
+    {
+        get => _namesRevealed;
+        set
+        {
+            if (!Set(ref _namesRevealed, value)) return;
+            OnPropertyChanged(nameof(Matchup)); OnPropertyChanged(nameof(Result));
+        }
+    }
 }
 
 /// <summary>
@@ -157,7 +206,16 @@ public sealed class WatchViewModel : ObservableObject
     /// event date, the record before the bout, read back off the bout history) and drops what cannot be read back
     /// (form, which is only kept as of today).
     /// </summary>
-    public void Load(World world, Event ev, bool replay = false)
+    /// <remarks>
+    /// Either way the broadcast is told as it was fought, not as the world reads after it: the record at each walkout is
+    /// the record going in (the card is simulated before the broadcast, so today's tally already holds tonight), the
+    /// form is <paramref name="formBefore"/> when the shell took it before running the card (left out otherwise), and an
+    /// unnamed local discovered in his bout (<see cref="LocalScene.DiscoveredIn"/>) walks out, fights and wins as he was
+    /// billed ("Local Striker") — his real name comes in one broadcast line after his result, and only from there on
+    /// the panel and the running order. The live path hands in <paramref name="poster"/> drawn before the card ran, so
+    /// the cold open's poster bills him as the town did.
+    /// </remarks>
+    public void Load(World world, Event ev, bool replay = false, IReadOnlyDictionary<FighterId, int>? formBefore = null, ImageSource? poster = null)
     {
         _timer.Stop();
         _script.Clear();
@@ -169,47 +227,58 @@ public sealed class WatchViewModel : ObservableObject
         ShowResult = false;
         CardOver = false;
         Title = $"{ev.Name} — {ev.Date:ddd d MMM yyyy}";
-        Poster = Art.PosterFactory.For(world, ev);
+        Poster = poster ?? Art.PosterFactory.For(world, ev);   // (live: the poster as it was billed, drawn before the card ran)
 
         // The cold open: a beat on the poster before the first walkouts. The
         // tease line tints the main-event names in their corner colors.
-        var (mainRed, mainBlue) = ev.Card.Count > 0
-            ? (world.Get(ev.Card[^1].RedCorner), world.Get(ev.Card[^1].BlueCorner)) : (null, null);
+        // How each corner was billed the night it was fought: a local discovered in his bout keeps "Local Striker"
+        // until the broadcast names him (the play-by-play was written while he was still unnamed).
+        string Billed(Fighter? who, Fight bout) => who is null ? "?"
+            : LocalScene.DiscoveredIn(who, bout.Id) ? LocalScene.BilledName(who) : who.FullName;
+        var mainBout = ev.Card.Count > 0 ? ev.Card[^1] : null;
+        var (mainRed, mainBlue) = mainBout is not null
+            ? (world.Get(mainBout.RedCorner), world.Get(mainBout.BlueCorner)) : (null, null);
+        string mainRedName = mainBout is null ? "??" : Billed(mainRed, mainBout);
+        string mainBlueName = mainBout is null ? "??" : Billed(mainBlue, mainBout);
         WatchLine Intro(string kind, string text) => new()
         {
             Kind = kind, BoutIndex = -1, Text = text,
-            Segments = CornerText.Segment(text, mainRed?.FullName ?? "??", mainBlue?.FullName ?? "??"),
+            Segments = CornerText.Segment(text, mainRedName, mainBlueName),
         };
         string where = ev.Venue is { Length: > 0 } v ? $"live from {v}" : $"live in {FighterRow.Pretty(ev.Region.ToString())}";
         _script.Add(Intro("Header", $"🎙  Welcome to {ev.Name}, {where}!"));
         if (mainRed is not null && mainBlue is not null)
-            _script.Add(Intro("Action", $"{ev.Card.Count} bout{(ev.Card.Count == 1 ? "" : "s")} tonight, and it all builds to the main event — {mainRed.FullName} against {mainBlue.FullName}."));
+            _script.Add(Intro("Action", $"{ev.Card.Count} bout{(ev.Card.Count == 1 ? "" : "s")} tonight, and it all builds to the main event — {mainRedName} against {mainBlueName}."));
 
         _rowByBout.Clear();
-        // A night watched back: every finished bout's date, to take later results back off today's records.
-        var dates = replay
-            ? world.Events.Values.Where(e => e.Status == EventStatus.Completed)
-                .SelectMany(e => e.Card.Select(x => (x.Id, e.Date, Fight: x))).ToDictionary(x => x.Id, x => (x.Date, x.Fight))
-            : null;
+        // Every finished bout's date, to take tonight's (and, watched back, every later) result back off today's records.
+        var dates = world.Events.Values.Where(e => e.Status == EventStatus.Completed)
+            .SelectMany(e => e.Card.Select(x => (x.Id, e.Date, Fight: x))).ToDictionary(x => x.Id, x => (x.Date, x.Fight));
         for (int i = 0; i < ev.Card.Count; i++)
         {
             var f = ev.Card[i];
             var (r, b) = (world.Get(f.RedCorner), world.Get(f.BlueCorner));
-            string red = r?.FullName ?? "?";
-            string blue = b?.FullName ?? "?";
+            bool rFound = r is not null && LocalScene.DiscoveredIn(r, f.Id);
+            bool bFound = b is not null && LocalScene.DiscoveredIn(b, f.Id);
+            string red = Billed(r, f), blue = Billed(b, f);
+            string realRed = r?.FullName ?? "?", realBlue = b?.FullName ?? "?";
             string slot = CardBilling.Slot(i, ev.Card.Count);
             WatchLine Line(string kind, string text) => new()
             {
                 Kind = kind, BoutIndex = i, Text = text,
                 Segments = CornerText.Segment(text, red, blue),
             };
-            _bouts.Add(BuildCard(world, ev, f, r, b, replay ? (fighter => RecordBefore(fighter, ev, dates!)) : null));
+            _bouts.Add(BuildCard(world, ev, f, r, b, replay, red, blue, rFound, bFound,
+                fighter => RecordBefore(fighter, ev, dates), formBefore));
+            bool found = rFound || bFound;
             _rowByBout.Add(new WatchCardRow
             {
                 Order = $"{CardBilling.Position(i, ev.Card.Count)}",
-                Matchup = $"{red} vs {blue}",
+                BilledMatchup = $"{red} vs {blue}",
+                RevealedMatchup = found ? $"{realRed} vs {realBlue}" : null,
                 Billing = slot + "  ·  " + FighterRow.DivisionLabel(f, world.Get(f.RedCorner)?.Sex ?? Sex.Male) + (f.IsTitleFight ? "  ·  ★ TITLE" : ""),
-                Result = ShortResult(world, f),
+                BilledResult = ShortResult(f, red, blue),
+                RevealedResult = found ? ShortResult(f, realRed, realBlue) : null,
                 Stars = MatchRating.StarsFor(f),
             });
 
@@ -219,7 +288,19 @@ public sealed class WatchViewModel : ObservableObject
                 foreach (var line in pbp)
                     _script.Add(Line(line.StartsWith("---") ? "Round" : "Action", line));
 
-            _script.Add(Line("Result", $"{ResultLine(world, f)}  {MatchRating.StarsFor(f)}"));
+            _script.Add(Line("Result", $"{ResultLine(f, red, blue)}  {MatchRating.StarsFor(f)}"));
+
+            // The reveal: one line naming him, in his corner's colour; the panel and the sheet follow it.
+            foreach (var (who, isFound, billedAs, isRed) in new[] { (r, rFound, red, true), (b, bFound, blue, false) })
+            {
+                if (!isFound || who is null) continue;
+                string text = RevealText(who, billedAs);
+                _script.Add(new WatchLine
+                {
+                    Kind = "Reveal", BoutIndex = i, Text = text,
+                    Segments = CornerText.Segment(text, isRed ? who.FullName : "", isRed ? "" : who.FullName),
+                });
+            }
         }
 
         // The visible sheet reads top-billed: main event first.
@@ -248,9 +329,14 @@ public sealed class WatchViewModel : ObservableObject
         return rec;
     }
 
-    private static WatchBoutCard BuildCard(World world, Event ev, Fight f, Fighter? r, Fighter? b, Func<Fighter, FightRecord>? recordAsOf = null)
+    /// <summary>The one broadcast line that names a local discovered in the bout just read.</summary>
+    public static string RevealText(Fighter who, string billedAs) =>
+        $"🎤  The local has a name: {who.FullName}. Billed tonight as \"{billedAs}\" — nobody in the building knew it walking in; everyone will know it walking out.";
+
+    private static WatchBoutCard BuildCard(World world, Event ev, Fight f, Fighter? r, Fighter? b, bool replay,
+        string redBilled, string blueBilled, bool rFound, bool bFound,
+        Func<Fighter, FightRecord> recordBefore, IReadOnlyDictionary<FighterId, int>? formBefore)
     {
-        bool replay = recordAsOf is not null;
         var asOf = replay ? ev.Date : world.CurrentDate;
         var rs = f.Outcome?.Stats.GetValueOrDefault(f.RedCorner) ?? new FightStatline();
         var bs = f.Outcome?.Stats.GetValueOrDefault(f.BlueCorner) ?? new FightStatline();
@@ -265,8 +351,14 @@ public sealed class WatchViewModel : ObservableObject
             tale.Add(new TaleRow { Label = "Height", Red = $"{r.HeightCm} cm", Blue = $"{b.HeightCm} cm", Edge = Math.Sign(b.HeightCm - r.HeightCm) });
             tale.Add(new TaleRow { Label = "Reach", Red = $"{r.ReachCm} cm", Blue = $"{b.ReachCm} cm", Edge = Math.Sign(b.ReachCm - r.ReachCm) });
             tale.Add(new TaleRow { Label = "Style", Red = FighterRow.Pretty(r.PrimaryStyle.ToString()), Blue = FighterRow.Pretty(b.PrimaryStyle.ToString()), Edge = 0 });
-            if (!replay) tale.Add(new TaleRow { Label = "Form", Red = r.Momentum.ToString("+0;-0;0"), Blue = b.Momentum.ToString("+0;-0;0"), Edge = Math.Sign(b.Momentum - r.Momentum) });
+            // Form only as it stood going in (today's already carries tonight's result).
+            if (!replay && formBefore is not null
+                && formBefore.TryGetValue(r.Id, out int rForm) && formBefore.TryGetValue(b.Id, out int bForm))
+                tale.Add(new TaleRow { Label = "Form", Red = rForm.ToString("+0;-0;0"), Blue = bForm.ToString("+0;-0;0"), Edge = Math.Sign(bForm - rForm) });
         }
+        // The record going in. A discovered local's club record went with his old name: he walks out off the local circuit.
+        string RecordText(Fighter? who, bool found) => who is null ? "" : found ? "Local circuit" : recordBefore(who).ToString();
+        bool anyFound = rFound || bFound;
 
         // The canonical judges' card, one TaleRow per completed round.
         var scores = (f.Outcome?.RoundScores ?? new List<RoundScore>())
@@ -279,16 +371,22 @@ public sealed class WatchViewModel : ObservableObject
 
         return new WatchBoutCard
         {
-            RedName = r?.FullName ?? "?",
-            BlueName = b?.FullName ?? "?",
-            RedRecord = r is null ? "" : (recordAsOf?.Invoke(r) ?? r.Record).ToString(),
-            BlueRecord = b is null ? "" : (recordAsOf?.Invoke(b) ?? b.Record).ToString(),
-            RedBody = r is null ? null : Art.Portraits.Body(r, world),
-            BlueBody = b is null ? null : Art.Portraits.Body(b, world),
+            RedBilled = redBilled,
+            BlueBilled = blueBilled,
+            RedRevealed = rFound ? r!.FullName : null,
+            BlueRevealed = bFound ? b!.FullName : null,
+            RedRecord = RecordText(r, rFound),
+            BlueRecord = RecordText(b, bFound),
+            // A local walks out in the grey club-fighter figure he wore before anyone knew him.
+            RedBilledBody = r is null ? null : rFound ? (Art.PlaceholderLibrary.Body(r) ?? Art.Portraits.Body(r, world)) : Art.Portraits.Body(r, world),
+            BlueBilledBody = b is null ? null : bFound ? (Art.PlaceholderLibrary.Body(b) ?? Art.Portraits.Body(b, world)) : Art.Portraits.Body(b, world),
+            RedRevealedBody = rFound ? Art.Portraits.Body(r!, world) : null,
+            BlueRevealedBody = bFound ? Art.Portraits.Body(b!, world) : null,
             Billing = FighterRow.DivisionLabel(f, r?.Sex ?? Sex.Male)
                       + $"  ·  {HouseRules.Rounds(f.ScheduledRounds, world.Get(ev.Promotion))}"
                       + (f.IsTitleFight ? "  ·  TITLE FIGHT" : ""),
-            ResultText = ResultLine(world, f),
+            BilledResult = ResultLine(f, redBilled, blueBilled),
+            RevealedResult = anyFound ? ResultLine(f, r?.FullName ?? "?", b?.FullName ?? "?") : null,
             Stars = MatchRating.StarsFor(f),
             Tale = tale,
             AllScores = scores,
@@ -329,7 +427,7 @@ public sealed class WatchViewModel : ObservableObject
     {
         if (_cursor >= _script.Count) return;
         var next = _script[_cursor];
-        if (next.BoutIndex < 0 || next.Kind == "Header")
+        if (next.BoutIndex < 0 || next.Kind is "Header" or "Reveal")
         {
             // Not in a bout: through the next walkout (the cold open's lines on the way).
             while (_cursor < _script.Count)
@@ -343,6 +441,9 @@ public sealed class WatchViewModel : ObservableObject
             int bout = next.BoutIndex;
             while (_cursor < _script.Count && _script[_cursor].BoutIndex == bout)
                 if (RevealLine().Kind == "Result") break;
+            // A local discovered in it is named straight after his result: part of finishing the bout.
+            while (_cursor < _script.Count && _script[_cursor].Kind == "Reveal" && _script[_cursor].BoutIndex == bout)
+                RevealLine();
         }
 
         if (_cursor >= _script.Count) { _timer.Stop(); IsPlaying = false; }
@@ -370,6 +471,12 @@ public sealed class WatchViewModel : ObservableObject
                 ShowResult = true;
                 if (line.BoutIndex < _rowByBout.Count) _rowByBout[line.BoutIndex].Revealed = true;
             }
+            else if (line.Kind == "Reveal")
+            {
+                // The local has a name: from here the panel and the sheet use it.
+                _bouts[line.BoutIndex].NamesRevealed = true;
+                if (line.BoutIndex < _rowByBout.Count) _rowByBout[line.BoutIndex].NamesRevealed = true;
+            }
         }
 
         if (_cursor >= _script.Count) CardOver = true;   // that's the card — full results sheet
@@ -395,8 +502,8 @@ public sealed class WatchViewModel : ObservableObject
         IsPlaying = false;
         while (_cursor < _script.Count) Lines.Add(_script[_cursor++]);
         if (_bouts.Count > 0) { CurrentBout = _bouts[^1]; ShowResult = true; }
-        foreach (var bout in _bouts) bout.RevealScoresUpTo(int.MaxValue);
-        foreach (var row in CardRows) row.Revealed = true;
+        foreach (var bout in _bouts) { bout.RevealScoresUpTo(int.MaxValue); bout.NamesRevealed = true; }
+        foreach (var row in CardRows) { row.Revealed = true; row.NamesRevealed = true; }
         CardOver = _script.Count > 0;
     }
 
@@ -408,10 +515,16 @@ public sealed class WatchViewModel : ObservableObject
         CurrentBout = null;
         ShowResult = false;
         CardOver = false;
-        foreach (var bout in _bouts) bout.Scorecard.Clear();
-        foreach (var row in CardRows) row.Revealed = false;
+        foreach (var bout in _bouts) { bout.Scorecard.Clear(); bout.NamesRevealed = false; }
+        foreach (var row in CardRows) { row.Revealed = false; row.NamesRevealed = false; }
         Start();
     }
+
+    /// <summary>Render-harness helper: one broadcast line, as the clock would show it (null at the end).</summary>
+    internal WatchLine? StepLine() => _cursor < _script.Count ? RevealLine() : null;
+
+    /// <summary>Render-harness helper: the script lines not yet shown (a spoiler check reads ahead of nothing else).</summary>
+    internal int LinesLeft => _script.Count - _cursor;
 
     /// <summary>Render-harness helpers: put a chosen bout on the cage-side panel after a skip.</summary>
     public int BoutWithScorecard => _bouts.FindLastIndex(b => b.AllScores.Count > 0);
@@ -432,20 +545,22 @@ public sealed class WatchViewModel : ObservableObject
     }
 
     /// <summary>Compact result for the running-order sheet ("Duarte — KO · R1 2:33").</summary>
-    private static string ShortResult(World world, Fight f)
+    // The winner under the name the broadcast is using for his corner (billed, or revealed).
+    private static string WinnerName(Fight f, FighterId wid, string red, string blue) =>
+        wid == f.RedCorner ? red : wid == f.BlueCorner ? blue : "?";
+
+    private static string ShortResult(Fight f, string red, string blue)
     {
         if (f.Outcome is not { } o) return "No result";
         if (o.Winner is not { } wid) return o.Method == FightMethod.NoContest ? "No Contest" : "Draw";
-        string w = world.Get(wid)?.FullName ?? "?";
-        return $"{w} — {Pretty(o.Method)} · R{o.EndRound} {o.EndTimeSeconds / 60}:{o.EndTimeSeconds % 60:00}";
+        return $"{WinnerName(f, wid, red, blue)} — {Pretty(o.Method)} · R{o.EndRound} {o.EndTimeSeconds / 60}:{o.EndTimeSeconds % 60:00}";
     }
 
-    private static string ResultLine(World world, Fight f)
+    private static string ResultLine(Fight f, string red, string blue)
     {
         if (f.Outcome is not { } o) return "No result.";
         if (o.Winner is not { } wid) return o.Method == FightMethod.NoContest ? "Result: No Contest." : "Result: Draw.";
-        string w = world.Get(wid)?.FullName ?? "?";
-        return $"Result: {w} wins by {Pretty(o.Method)} — R{o.EndRound} {o.EndTimeSeconds / 60}:{o.EndTimeSeconds % 60:00}";
+        return $"Result: {WinnerName(f, wid, red, blue)} wins by {Pretty(o.Method)} — R{o.EndRound} {o.EndTimeSeconds / 60}:{o.EndTimeSeconds % 60:00}";
     }
 
     private static string Pretty(FightMethod m) => m switch
