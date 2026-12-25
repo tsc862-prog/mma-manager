@@ -53,7 +53,9 @@ public static class CrashGuard
         {
             WriteLog(ex, null);
             Note(now);
-            bool nightHeld = (Application.Current?.MainWindow?.DataContext as MainViewModel)?.NightOnHold == true;
+            var mainVm = Application.Current?.MainWindow?.DataContext as MainViewModel;
+            bool nightHeld = mainVm?.NightOnHold == true;
+            bool nightBroken = mainVm?.NightBroken == true;   // the failure came from inside the card being run
             string? rescue = TryRescueSave();
 
             var owner = Application.Current?.MainWindow;
@@ -63,7 +65,10 @@ public static class CrashGuard
             string what = ex is System.Windows.Markup.XamlParseException
                 ? "A screen failed to open."
                 : "Something went wrong inside the game.";
-            string saved = rescue is null && nightHeld
+            string saved = rescue is null && nightBroken
+                ? "No rescue file was written: tonight's card broke off part-way through, and a save taken now would hold a half-run night. "
+                  + "Your last autosave (from before tonight) is untouched. Saving and moving on are refused in this session: load that save to carry on."
+                : rescue is null && nightHeld
                 ? "No rescue file was written: tonight's fight night is held at the doors, and a save taken now would hold a half-finished night. "
                   + "Your last autosave is untouched. Keep playing and run the night (Watch Live or Sim Result) to keep tonight's progress."
                 : rescue is null
@@ -136,9 +141,9 @@ public static class CrashGuard
                 return null;
             // A fight night held between fight week and the card must not be written: the save would keep the rolled
             // card without the held generator, and loading it would roll fight week again. The autosave stands.
-            if (vm.NightOnHold)
+            if (RescueRefusal(vm) is { } why)
             {
-                WriteLog(new InvalidOperationException("fight night on hold"), "(rescue save skipped: a fight night was on hold)");
+                WriteLog(new InvalidOperationException(why), $"(rescue save skipped: {why})");
                 return null;
             }
             string dir = Path.Combine(Dir, "Rescue");
@@ -153,6 +158,16 @@ public static class CrashGuard
             return null;
         }
     }
+
+    /// <summary>
+    /// Why no rescue save may be written for this world (null when one may): a fight night held between fight week and
+    /// the card (the save would keep the rolled card without the held generator, and a reload would roll fight week
+    /// again), or a night that failed from fight week onward and left the world half-run.
+    /// </summary>
+    internal static string? RescueRefusal(MainViewModel vm) =>
+        vm.NightOnHold ? "a fight night was on hold"
+        : vm.NightBroken ? "a fight night broke off part-way through"
+        : null;
 
     private static void WriteLog(Exception ex, string? note)
     {

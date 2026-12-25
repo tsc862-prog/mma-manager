@@ -30,6 +30,16 @@ public static class Decisions
                 snubbed.Loyalty = Math.Max(0, snubbed.Loyalty - 8);
                 snubbed.Morale = Math.Clamp(snubbed.Morale - 6, 0, 100);
             }
+            if (d.State == DecisionState.Accepted && d.Kind == DecisionKind.SponsorShowcase)
+            {
+                // An agreed showcase is judged at our next card's settlement (OnPlayerEventSettled). No card settled
+                // inside the window (none booked, or every one cancelled or called off at the doors): the promise
+                // lapses — no bonus, no strike — and the player hears so rather than watching it vanish.
+                Mail.Post(world, date, MailCategory.BoardNote, "Commercial",
+                    $"The {d.Sponsor} showcase lapsed",
+                    $"We agreed to feature a home-region fighter on our next main card for {d.Sponsor}, but no card of ours "
+                    + $"went ahead before their window closed on {d.Deadline:d MMM yyyy}. No bonus, and no strike: the offer is simply off the table.");
+            }
             world.Decisions.RemoveAt(i);
         }
 

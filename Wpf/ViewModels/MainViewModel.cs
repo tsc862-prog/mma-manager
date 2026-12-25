@@ -102,6 +102,8 @@ public sealed partial class MainViewModel : ObservableObject
         ClearStatusCommand = new RelayCommand(() => StatusText = "");
         Desktop.ScreenContext = this;       // app windows host the same screens the tabs do
         Contracts.OnChanged = RefreshAll;   // a signing/release moves the balance and roster
+        // Talks that ended without a signature (a walk-out, a final offer in writing): an open briefing redraws.
+        Contracts.OnTalksMoved = () => { if (_world is not null && Desktop.Windows.Any(w => w.Spec.Id == "briefing")) Briefing.Attach(_world); };
         Org.OnChanged = RefreshAll;         // hiring/firing changes staff and overhead
         if (!HeadlessAutoBoot)
             Org.Confirm = (heading, body, detail, confirm) =>
@@ -919,6 +921,7 @@ public sealed partial class MainViewModel : ObservableObject
     {
         if (_world is null || IsSkipping) return;
         if (NightOnHold) { StatusText = NightOnHoldLine; return; }
+        if (NightBroken) { StatusText = NightBrokenLine; return; }
         // No house of the player's: the spectator's clock (stops on the sport's big moments, then Ringside).
         if (IsObserving) { AdvanceWatching(weeks, toChapter: false); return; }
         Moments.Reset();   // a moment never holds the clock: moving on takes it down (and what waited behind it)
@@ -1056,9 +1059,10 @@ public sealed partial class MainViewModel : ObservableObject
     private void SimPendingEvent()
     {
         if (DuePlayerEvent() is not { } ev) return;
+        if (NightBroken) { StatusText = NightBrokenLine; return; }   // running it again would fight its bouts twice
         var before = BriefingBaseline.Take(_world);
         BeforeTheDoors(ev, live: false);
-        _tick.RunEventLive(_world, ev, playByPlay: false);
+        RunTheNight(ev, playByPlay: false);
         RefreshAll();
         Autosave();
         EventsPage.Select(ev.Id.Value);
@@ -1107,6 +1111,7 @@ public sealed partial class MainViewModel : ObservableObject
     // fight-night broadcast window over the shell.
     private void RunLive(Core.Model.Event ev)
     {
+        if (NightBroken) { StatusText = NightBrokenLine; return; }   // running it again would fight its bouts twice
         var before = BriefingBaseline.Take(_world);
         BeforeTheDoors(ev, live: true);
         // The tale of the tape reads form as it stood going in: running the card moves it.
@@ -1116,7 +1121,7 @@ public sealed partial class MainViewModel : ObservableObject
         // The stop line ("... is tonight") goes now; the result waits for the broadcast to end.
         var poster = PosterFactory.For(_world, ev);   // the night as billed (a local discovered on it is still "Local Striker")
         StatusText = $"{ev.Name} is on air.";
-        _tick.RunEventLive(_world, ev);
+        RunTheNight(ev, playByPlay: true);
         Watch.Load(_world, ev, formBefore: formBefore, poster: poster);
         RefreshAll();
         Autosave();
@@ -1164,7 +1169,14 @@ public sealed partial class MainViewModel : ObservableObject
         if (_world is null || ev.Format == EventFormat.Tournament) return;
         // From here until RunEventLive has taken the held night, the world must not be written (NightOnHold).
         // A retry after a failure (the pause window threw) gets the same report back: nothing is rolled twice.
-        if (_tick.PrepareFightNight(_world, ev) is not { } report) return;
+        // A failure inside fight week itself holds nothing (the tick only keeps a night it finished rolling) and may
+        // leave the week half applied (bouts pulled, injuries set, letters sent): the world is broken, not held, so
+        // nothing writes it and the night is never rolled again. (A failure after this, in the pause window, leaves
+        // the night properly held: that stays a hold, recoverable from the fight-night bar.)
+        FightNightReport? report;
+        try { report = _tick.PrepareFightNight(_world, ev); }
+        catch { MarkNightBroken(ev); throw; }
+        if (report is null) return;
         _heldNight = ev;
         if (!report.AnythingHappened) return;
         var vm = new FightNightPauseViewModel(_world, _tick, ev, report, live);
@@ -1185,9 +1197,40 @@ public sealed partial class MainViewModel : ObservableObject
     /// (a save would keep the rolled card without the generator, and a reload would roll fight week again).
     /// </summary>
     // What Save and Advance say while the night is held (reachable after the crash guard's "keep playing" in the pause).
-    private const string NightOnHoldLine = "Tonight's card is waiting at the doors: run it (Watch Live or Sim Result) before saving or moving on.";
+    private const string NightOnHoldLine = "Tonight's card is waiting at the doors: run it from the red fight-night bar (Watch Live or Sim Result) before saving or moving on.";
 
     internal bool NightOnHold => _heldNight is { } held && _world is not null && _tick.PreparedFightNight(_world, held) is not null;
+
+    /// <summary>
+    /// The world whose card threw part-way through being run (null when none did). The tick has already taken the held
+    /// night, so some bouts may be fought and booked while the card still reads as scheduled: saving it would keep a
+    /// half-run night, and running it again would fight its bouts twice. Nothing is repaired here; Save, Autosave,
+    /// Advance and the night's own buttons refuse, and the way on is to load (a new World ends it, as a held night).
+    /// </summary>
+    private World? _brokenNightWorld;
+    private string _brokenNightName = "";
+
+    /// <summary>A card of this world broke off while it was being run (see <see cref="_brokenNightWorld"/>).</summary>
+    internal bool NightBroken => _brokenNightWorld is not null && ReferenceEquals(_brokenNightWorld, _world);
+
+    private string NightBrokenLine =>
+        $"{_brokenNightName} broke off part-way through: this world can't be saved or moved on. Load your last save (Start menu → Load; your autosave is from before tonight) to carry on.";
+
+    // Run the card (the held night, if fight week paused it). A failure inside marks the world broken before it goes
+    // on to the crash guard, so nothing then writes or re-runs the half-run night.
+    private void RunTheNight(Core.Model.Event ev, bool playByPlay)
+    {
+        try { _tick.RunEventLive(_world, ev, playByPlay); }
+        catch { MarkNightBroken(ev); throw; }
+    }
+
+    // This world's night failed from fight week onward: refuse every write and every re-run until another world is loaded.
+    private void MarkNightBroken(Core.Model.Event ev)
+    {
+        _brokenNightWorld = _world;
+        _brokenNightName = ev.Name;
+        StatusText = NightBrokenLine;
+    }
 
     /// <summary>The last fight-night pause shown (null when the night was quiet), for the harness.</summary>
     internal FightNightPauseViewModel? LastPause { get; private set; }
@@ -1199,6 +1242,7 @@ public sealed partial class MainViewModel : ObservableObject
     {
         if (_world is not { } world || IsSkipping) return;
         if (NightOnHold) { StatusText = NightOnHoldLine; return; }
+        if (NightBroken) { StatusText = NightBrokenLine; return; }
 
         // Default the save name to the org so a career's saves sort together.
         string name = world.Get(world.PlayerPromotion)?.Abbreviation.ToLowerInvariant() is { Length: > 0 } abbr
@@ -1233,7 +1277,7 @@ public sealed partial class MainViewModel : ObservableObject
     {
         // Headless render/selftest runs advance time too — never let the
         // harness write into the player's real save directory.
-        if (_world is null || HeadlessAutoBoot || NightOnHold) return;
+        if (_world is null || HeadlessAutoBoot || NightOnHold || NightBroken) return;
         try
         {
             SaveGame.Save(_world, Path.Combine(SaveLocator.Ensure(), "autosave.mmasave"));

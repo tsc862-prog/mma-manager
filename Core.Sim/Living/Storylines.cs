@@ -372,8 +372,12 @@ public static class Storylines
                 ev.Card.Remove(fight);
                 string? letter = onPulled?.Invoke(fight, f);
 
+                // (Held at the doors, the player's card can still save the bout: the feed says so rather than calling it off.)
                 News.Post(world, date, NewsCategory.Withdrawal,
-                    $"{f.FullName} withdraws from {ev.Name}", "Pulled with a camp injury; the bout is off.", ev.Promotion);
+                    $"{f.FullName} withdraws from {ev.Name}",
+                    onPulled is null ? "Pulled with a camp injury; the bout is off."
+                        : "Pulled with a camp injury; the bout is off unless a short-notice replacement is found before the doors open.",
+                    ev.Promotion);
                 if (ev.Promotion == world.PlayerPromotion)
                     Mail.Post(world, date, MailCategory.General, "Matchmaking",
                         $"Pullout: {f.FullName}", letter ?? $"{f.FullName} is out of {ev.Name} injured — that bout has been scrapped.");

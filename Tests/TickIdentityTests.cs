@@ -89,13 +89,17 @@ namespace MmaManager.Tests;
 /// each week, so both modern pins move again. No Origins pin moves.
 /// Recaptured from the CI failure log on top of main d0a4fe1 (stadiums) for world/stars-main-card at d1e9109: main-card
 /// places are sticky and a belt main event yields only to a belt, so both modern pins move. No Origins pin moves.
+/// Recaptured on sim/backlog-3 (new inbox text: the camp-stipend request letter says where to answer it, and an agreed
+/// sponsor showcase whose window closes with no card settled is mailed as lapsed; which of the two this world received
+/// was not measured). Only modern-player-4-y2 moves, and only through his inbox:
+/// with World.Mail left out of the digest all six keys equal the base's (fe823ff).
 /// </summary>
 public class TickIdentityTests
 {
     private static readonly Dictionary<string, string> Expected = new(StringComparer.Ordinal)
     {
         ["modern-ai-11-y2"] = "E0584675D6893482C9FB",   // 2027-12-30 (recaptured from CI on world/stars-main-card)
-        ["modern-player-4-y2"] = "3809F326ED454AD24510",   // 2027-12-30 (recaptured from CI on world/stars-main-card)
+        ["modern-player-4-y2"] = "D30615CDBF20557F086F",   // 2027-12-30 (recaptured on sim/backlog-3: inbox text only)
         ["origins-player-3-y4"] = "F572D25439AA44611209",   // 1996-12-27, 68 events, 177 fighters
         ["origins-player-8-y10"] = "72819CCC80053DE57556",   // 2002-12-20, 193 events, 311 fighters
         ["origins-observer-5-y10"] = "B623CA75E4DD74ED6647",   // 2002-12-20, 306 events, 420 fighters

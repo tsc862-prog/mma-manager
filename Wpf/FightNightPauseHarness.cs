@@ -47,6 +47,9 @@ internal static class FightNightPauseHarness
                 case "main": MainEventLost(dir); break;
                 case "moved": MainEventMoved(dir); break;
                 case "retry": Retry(); break;
+                case "broken": Broken("events/after-card", live: false); break;
+                case "brokenweek": Broken("events/weight-misses", live: false); break;
+                case "brokenweek-live": Broken("events/pullouts", live: true); break;
                 case "onebout": OneBout(dir, answer: true); break;
                 case "onebout-nothing": OneBout(dir, answer: false); break;
                 case "weight": WeightMiss(dir); break;
@@ -154,6 +157,11 @@ internal static class FightNightPauseHarness
         try { vm.SimTonightCommand.Execute(null); } catch (InvalidOperationException) { threw = true; }
         Check(threw && ev.Status == EventStatus.Scheduled, $"the failure left the card unrun: {ev.Status}");
         Check(vm.NightOnHold, "still held after the failure: Save, Autosave, Advance and the rescue save refuse");
+        Check(!vm.NightBroken && CrashGuard.RescueRefusal(vm) == "a fight night was on hold",
+            "a failure in the pause window leaves the night held, not broken (the bar can still run it)");
+        // The way back to the doors: the red fight-night bar is still up and both its buttons still answer.
+        Check(vm.IsFightNight && vm.SimTonightCommand.CanExecute(null) && vm.WatchTonightCommand.CanExecute(null),
+            $"the fight-night bar is still up after the failure (bar {vm.IsFightNight}, Sim {vm.SimTonightCommand.CanExecute(null)}, Watch {vm.WatchTonightCommand.CanExecute(null)})");
         // (only safe because the hold is up: otherwise Save would open its file dialog)
         var day = w.CurrentDate;
         vm.SaveCommand.Execute(null);
@@ -173,6 +181,67 @@ internal static class FightNightPauseHarness
         Check(same, "the retry got the same report back");
         Check(ev.Status == EventStatus.Completed, $"the night ran: {ev.Status}");
         Check(!vm.NightOnHold, "the hold is released once the night has run (the autosave after it is not blocked)");
+    }
+
+    // A failure from fight week onward, planted with a tick probe that throws on entering a phase: inside fight week
+    // (weigh-in day, after the guard and the pullouts have been applied: "brokenweek") or inside the card (after its
+    // bouts are fought, before their aftermath: "broken"). Either way the night is not held (the tick keeps only a week
+    // it finished rolling, and the card run takes the hold first), so the world is half-run: it must not be saved,
+    // rescued, moved on or run again, through Sim or Watch, and fight week must never roll a second time. Loading
+    // another world ends that.
+    private static void Broken(string phase, bool live)
+    {
+        var (vm, w, ev) = Night(3, Kind.TitleMain, (card, p) => p.Pulls.Any(x => x.Bout == card.Count - 1) && p.Misses.Count == 0);
+        MainViewModel.HeadlessPauseAnswer = pause => pause.RunCommand.Execute(null);
+        bool threw = false;
+        TickProbe.Current = new ThrowOnPhase(phase);
+        try { if (live) vm.WatchTonightCommand.Execute(null); else vm.SimTonightCommand.Execute(null); }
+        catch (InvalidOperationException) { threw = true; }
+        finally { TickProbe.Current = null; }
+        int fought = ev.Card.Count(f => f.Outcome is not null);
+        int bouts = ev.Card.Count;
+        Check(threw, $"the failure planted in {phase} came out of {(live ? "Watch Live" : "Sim Result")} (card {ev.Status}, {fought} of {bouts} bouts with a result)");
+        Check(!vm.NightOnHold, "no night is held after it (so the hold alone does not guard it)");
+        Check(vm.NightBroken, "the world is marked as broken off");
+        Check(CrashGuard.RescueRefusal(vm) is not null, $"the crash guard writes no rescue file: '{CrashGuard.RescueRefusal(vm)}'");
+        var day = w.CurrentDate;
+        vm.SaveCommand.Execute(null);   // (refused before any file dialog)
+        Check(vm.StatusText.StartsWith($"{ev.Name} broke off part-way through"), $"Save says why it refused: '{vm.StatusText}'");
+        vm.AdvanceWeekCommand.Execute(null);
+        Check(vm.StatusText.StartsWith($"{ev.Name} broke off") && w.CurrentDate == day, $"Advance refused: '{vm.StatusText}' ({w.CurrentDate:d MMM})");
+        // Both of the bar's buttons, with a probe counting any fight week or card that starts.
+        var count = new CountPhases();
+        TickProbe.Current = count;
+        try
+        {
+            vm.SimTonightCommand.Execute(null);
+            bool simSaid = vm.StatusText.StartsWith($"{ev.Name} broke off");
+            vm.WatchTonightCommand.Execute(null);
+            bool watchSaid = vm.StatusText.StartsWith($"{ev.Name} broke off");
+            Check(simSaid && watchSaid, $"Sim Result and Watch Live both refuse and say why (bar {vm.IsFightNight}; strip '{vm.StatusText}')");
+        }
+        finally { TickProbe.Current = null; }
+        Check(count.Started == 0 && ev.Card.Count(f => f.Outcome is not null) == fought && ev.Card.Count == bouts && w.CurrentDate == day,
+            $"nothing ran again: {count.Started} fight-week or card phases started, {ev.Card.Count(f => f.Outcome is not null)} results, {ev.Card.Count} bouts");
+        vm.StartWorld(new WorldBuilder.Options { Seed = 5 }, "harness: a new world after a broken night");
+        Check(!vm.NightBroken && CrashGuard.RescueRefusal(vm) is null, "a new world is not broken, and can be rescued again");
+    }
+
+    private sealed class CountPhases : ITickProbe
+    {
+        public int Started { get; private set; }
+        public void Enter(string phase) { if (phase.StartsWith("events/", StringComparison.Ordinal)) Started++; }
+        public void Exit(string phase) { }
+        public void Count(string helper) { }
+    }
+
+    private sealed class ThrowOnPhase : ITickProbe
+    {
+        private readonly string _phase;
+        public ThrowOnPhase(string phase) => _phase = phase;
+        public void Enter(string phase) { if (phase == _phase) throw new InvalidOperationException($"planted failure in {phase} (harness)"); }
+        public void Exit(string phase) { }
+        public void Count(string helper) { }
     }
 
     // (b) A one-bout card loses its local in fight week: "would be cancelled". Answered with a local stand-in and

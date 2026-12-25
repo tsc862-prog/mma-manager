@@ -316,7 +316,9 @@ public static class Camps
                 Mail.Post(world, date, MailCategory.FighterRequest, hopeful.FullName,
                     $"{hopeful.FullName} wants a bigger camp",
                     $"\"The room I'm in has taken me as far as it can. Put me somewhere serious and I'll show you what I've got.\" "
-                    + "Pay their camp stipend from the fighter profile — better coaching, and they'll remember who sent them.",
+                    + Contracts.Lifers.Gendered(hopeful, "Answer from this letter, or with the camp stipend button on his profile: "
+                        + "either one names the room and the monthly fee before anything is paid. "
+                        + "Better coaching, and he'll remember who sent him."),
                     aboutFighter: hopeful.Id);
         }
 

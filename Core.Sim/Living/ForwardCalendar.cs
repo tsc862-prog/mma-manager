@@ -828,8 +828,9 @@ public static class ForwardCalendar
     /// can't be on. The audit normally leaves nothing for this to do.
     /// </summary>
     /// <remarks><paramref name="onPlayerPulled"/> (the player's paused fight night) hears of each bout the guard takes off
-    /// the player's card: the bout, the man out and the letter's reason ("he retired"). Observes only.</remarks>
-    internal static void GuardAtRun(World world, Event ev, Action<Fight, FighterId, string>? onPlayerPulled = null)
+    /// the player's card: the bout, the man out and the letter's reason ("he retired"), once the bout is off the card. It
+    /// draws and changes nothing, and may return the body of the player's letter in place of the standard one (null keeps it).</remarks>
+    internal static void GuardAtRun(World world, Event ev, Func<Fight, FighterId, string, string?>? onPlayerPulled = null)
     {
         if (world.Get(ev.Promotion) is not { } promo) return;
         if (ev.Promotion == world.PlayerPromotion) { GuardPlayerCardAtRun(world, ev, onPlayerPulled); return; }
@@ -922,7 +923,7 @@ public static class ForwardCalendar
     // Fight night on the player's card: the audit normally leaves nothing for
     // this to do, but a fighter released or retired after the week's last audit
     // (between ticks, by the player or a test) is caught here.
-    private static void GuardPlayerCardAtRun(World world, Event ev, Action<Fight, FighterId, string>? onPulled)
+    private static void GuardPlayerCardAtRun(World world, Event ev, Func<Fight, FighterId, string, string?>? onPulled)
     {
         // Spoken for elsewhere: a card that already ran tonight, and the
         // player's own cards that come before this one. (The player wins any
@@ -949,7 +950,7 @@ public static class ForwardCalendar
     // One bout of the player's: pulled (false) if a corner can't fight, else
     // kept (true) with any belt that can no longer be on it taken off.
     private static bool KeepPlayerBoutHonest(World world, Event ev, Fight fight, Func<FighterId, bool> elsewhere, DateOnly date,
-        Action<Fight, FighterId, string>? onPulled = null)
+        Func<Fight, FighterId, string, string?>? onPulled = null)
     {
         var red = WhyOff(world, ev, fight.RedCorner, elsewhere);
         var blue = red is null ? WhyOff(world, ev, fight.BlueCorner, elsewhere) : null;
@@ -957,8 +958,8 @@ public static class ForwardCalendar
         {
             var outId = red is not null ? fight.RedCorner : fight.BlueCorner;
             string reason = PlayerReason(world, outId, red ?? blue!);
-            PullPlayerBout(world, ev, fight, outId, reason, date);
-            onPulled?.Invoke(fight, outId, reason);
+            PullPlayerBout(world, ev, fight, outId, reason, date,
+                onPulled is null ? null : () => onPulled(fight, outId, reason));
             return false;
         }
         var belt = fight.Title is { } tid ? world.Get(tid) : null;
@@ -978,9 +979,12 @@ public static class ForwardCalendar
     /// Take one bout off the player's card because <paramref name="outId"/> can't
     /// fight it: the bout comes off, an unfought local opponent goes back to the
     /// scene, and the player gets the mail. The remaining corner stays on the
-    /// roster, free to be re-booked from the event screen.
+    /// roster, free to be re-booked from the event screen. <paramref name="atTheDoors"/> (the player's paused fight
+    /// night) hears of the bout once it is off and its local gone, and may return the letter's body instead (a card
+    /// held at the doors is answered there, not from the event screen).
     /// </summary>
-    internal static void PullPlayerBout(World world, Event ev, Fight fight, FighterId outId, string reason, DateOnly date)
+    internal static void PullPlayerBout(World world, Event ev, Fight fight, FighterId outId, string reason, DateOnly date,
+        Func<string?>? atTheDoors = null)
     {
         if (!ev.Card.Contains(fight)) return;
         bool wasMain = ReferenceEquals(ev.Card[^1], fight);
@@ -999,6 +1003,7 @@ public static class ForwardCalendar
         if (wasMain) body += " That was your main event: the card needs a new headliner.";
         if (ev.Card.Count == 0) body += " The card has no bouts left.";
         if (outF is not null) body = Contracts.Lifers.Gendered(outF, body);
+        if (atTheDoors?.Invoke() is { } held) body = held;
         Mail.Post(world, date, MailCategory.General, "Matchmaking",
             $"{name} is off {ev.Name}", body, aboutFighter: outId);   // (no event link: the player may cancel the card)
     }
