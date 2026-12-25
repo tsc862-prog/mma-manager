@@ -89,17 +89,23 @@ namespace MmaManager.Tests;
 /// each week, so both modern pins move again. No Origins pin moves.
 /// Recaptured from the CI failure log on top of main d0a4fe1 (stadiums) for world/stars-main-card at d1e9109: main-card
 /// places are sticky and a belt main event yields only to a belt, so both modern pins move. No Origins pin moves.
+/// Recaptured on engine/final-exchange-clock (a finish in the exchange the bell cut off is stamped a believable second
+/// inside the round, not the full round length; display only, no draw). All six keys move, because the digest holds
+/// FightOutcome.EndTimeSeconds. Measured with EndTimeSeconds left out of the digest, against main 591b115: four keys
+/// (both modern, origins-player-3-y4, origins-observer-5-y10) are identical; origins-player-8-y10 and
+/// origins-observer-6-y20 move only through Performance of the Night's time tie-break (Storylines.Awards): with that
+/// tie-break dropped on both sides, all six match main exactly. Captured locally with TICK_IDENTITY_OUT.
 /// </summary>
 public class TickIdentityTests
 {
     private static readonly Dictionary<string, string> Expected = new(StringComparer.Ordinal)
     {
-        ["modern-ai-11-y2"] = "E0584675D6893482C9FB",   // 2027-12-30 (recaptured from CI on world/stars-main-card)
-        ["modern-player-4-y2"] = "3809F326ED454AD24510",   // 2027-12-30 (recaptured from CI on world/stars-main-card)
-        ["origins-player-3-y4"] = "F572D25439AA44611209",   // 1996-12-27, 68 events, 177 fighters
-        ["origins-player-8-y10"] = "72819CCC80053DE57556",   // 2002-12-20, 193 events, 311 fighters
-        ["origins-observer-5-y10"] = "B623CA75E4DD74ED6647",   // 2002-12-20, 306 events, 420 fighters
-        ["origins-observer-6-y20"] = "58258D073DE7A7EE5400",   // 2012-12-07, 793 events, 969 fighters
+        ["modern-ai-11-y2"] = "4FAD346FC29F0EAD634A",   // 2027-12-30, 4630 events, 7527 fighters
+        ["modern-player-4-y2"] = "0611AA7071D219F82D7C",   // 2027-12-30, 4584 events, 7485 fighters
+        ["origins-player-3-y4"] = "DD87175146AC48CAD8BF",   // 1996-12-27, 68 events, 177 fighters
+        ["origins-player-8-y10"] = "15CBD73BDAC9E047BB2D",   // 2002-12-20, 193 events, 311 fighters
+        ["origins-observer-5-y10"] = "0AE56D347BABE3AEF268",   // 2002-12-20, 306 events, 420 fighters
+        ["origins-observer-6-y20"] = "AF05DB1464818DE933C3",   // 2012-12-07, 793 events, 969 fighters
     };
 
     public static IEnumerable<object[]> Cases() => Expected.Keys.Select(k => new object[] { k });

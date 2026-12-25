@@ -73,6 +73,14 @@ public sealed record BoutCondition(double Health, double Stamina, int Cut, doubl
 {
     public static BoutCondition Fresh { get; } = new(100, 100, 0, 1);
 
+    /// <summary>
+    /// On a bout's end condition: the sim's clock (seconds into the round the bout ended in) when it ended,
+    /// which is what the fighters actually fought. It can sit a few seconds after the result's
+    /// <see cref="FightOutcome.EndTimeSeconds"/>: a finish in the exchange the bell cut off is stamped a
+    /// believable second inside the round, but the exchange ran to the bell. Null on a start or rested condition.
+    /// </summary>
+    public int? EndClockSeconds { get; init; }
+
     /// <summary>Health below this after the rest, and he cannot go on.</summary>
     public const double WithdrawHealth = 30;
 

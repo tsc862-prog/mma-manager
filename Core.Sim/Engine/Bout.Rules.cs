@@ -112,7 +112,8 @@ internal sealed partial class Bout
     internal int RopeEscapesUsed(int i) => _s[i].RopeEscapesUsed;
 
     /// <summary>The fighter's condition at the end of the bout, to carry into the next one on the night.</summary>
-    internal BoutCondition EndCondition(int i) => new(_s[i].Health, _s[i].Stamina, _s[i].Cut, _s[i].HandPower);
+    internal BoutCondition EndCondition(int i) =>
+        new(_s[i].Health, _s[i].Stamina, _s[i].Cut, _s[i].HandPower) { EndClockSeconds = EndClockSeconds };
 
     // --- Size term hooks (exactly 0 / 1 when off) ----------------------------
 

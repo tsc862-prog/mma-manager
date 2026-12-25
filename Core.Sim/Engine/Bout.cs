@@ -83,6 +83,15 @@ internal sealed partial class Bout
     private GroundPos _ground;
     private int _round = 1;
     private double _clock;            // seconds elapsed in the current round
+    /// <summary>
+    /// The time shown for the round's last exchange, or -1 for any other. That exchange is clamped to
+    /// end on the bell, so stamped with <see cref="_clock"/> a finish in it read as the full round
+    /// length ("R2 5:00", as if it came at the bell). Display only: <see cref="_clock"/> and every
+    /// roll are untouched. See <see cref="BellExchangeStamp"/>.
+    /// </summary>
+    private double _bellStamp = -1;
+    /// <summary>Keys the bell-exchange stamp: derived from the opening-bell draw, never a new draw.</summary>
+    private readonly ulong _clockKey;
 
     private Finish? _finish;
 
@@ -94,6 +103,7 @@ internal sealed partial class Bout
         // the same draw with another salt: no extra draw from the bout stream, ever).
         ulong subSeed = rng.NextULong();
         _ss = new SimRandom(SimRandom.Mix(subSeed, 0x5709_9A6E_0003UL));
+        _clockKey = SimRandom.Mix(subSeed, 0x5709_9A6E_0005UL);   // a hash, not a stream: nothing draws from it
         _rules = p.Rules ?? FightRules.Modern;
         _custom = !_rules.IsModern || p.RedStart is not null || p.BlueStart is not null;
         // The size term follows the BOUT (open weight, or a banded division the booker flagged), whatever
@@ -154,7 +164,11 @@ internal sealed partial class Bout
         while (_clock < RoundSeconds && _finish is null)
         {
             double dt = ExchangeDuration();
-            if (_clock + dt > RoundSeconds) dt = RoundSeconds - _clock;
+            if (_clock + dt > RoundSeconds)
+            {
+                dt = RoundSeconds - _clock;
+                _bellStamp = BellExchangeStamp(_clock);
+            }
             _clock += dt;
 
             // Control time + extra bottom drain accrue whenever the fight is grounded.
@@ -172,7 +186,27 @@ internal sealed partial class Bout
             TickHurt();
             if (_custom) AfterExchangeRules();
         }
+        // Reached the bell: the bell lines, a stoppage on the stool, a time-limit draw and overtime read
+        // the full round again. A finish keeps its stamp for any line written after it.
+        if (_finish is null) _bellStamp = -1;
     }
+
+    /// <summary>
+    /// A believable whole second for the round's last exchange, which began at <paramref name="start"/>
+    /// and was cut off by the bell: 35-90% of the way from its start to the bell, never the bell itself
+    /// (a finish there reads "4:5x", not "5:00"). A pure hash of the bout and the round, so it is the
+    /// same with text on or off and never touches a random stream.
+    /// </summary>
+    private double BellExchangeStamp(double start)
+    {
+        double u = (SimRandom.Mix(_clockKey, (ulong)_round) >> 11) * (1.0 / (1UL << 53));
+        double t = Math.Floor(start + (0.35 + 0.55 * u) * (RoundSeconds - start));
+        return Math.Clamp(t, Math.Floor(start), RoundSeconds - 1);
+    }
+
+    /// <summary>The whole second the current exchange is stamped with: the clock, or the bell
+    /// exchange's own time. The result and the play-by-play both read this, so they agree.</summary>
+    private int StampSeconds => (int)Math.Floor(_bellStamp >= 0 ? _bellStamp : Math.Min(RoundSeconds, _clock));
 
     /// <summary>Let a hurt fighter clear the woozy state if he weathers a few exchanges.</summary>
     private void TickHurt()
@@ -1116,7 +1150,9 @@ internal sealed partial class Bout
     private void Say(string line)
     {
         if (_log is null) return;
-        int remaining = (int)Math.Max(0, RoundSeconds - _clock);
+        // Counted down from the same whole second the result counts up from: a finish at 2:03 of
+        // the round reads "2:57" here (it used to read 2:56, a second off the result).
+        int remaining = Math.Max(0, (int)RoundSeconds - StampSeconds);
         if (_custom && _rules.Enclosure != Enclosure.Cage) line = InTheRoom(line);
         _log.Add($"R{_round} {remaining / 60}:{remaining % 60:00} — {line}");
     }
@@ -1129,7 +1165,8 @@ internal sealed partial class Bout
     private void RecordFinish(int winner, FightMethod method, string detail, bool betweenRounds = false)
     {
         if (_finish is not null) return;
-        _finish = new Finish(winner, method, _round, betweenRounds ? (int)RoundSeconds : (int)Math.Min(RoundSeconds, _clock), betweenRounds);
+        _finish = new Finish(winner, method, _round, betweenRounds ? (int)RoundSeconds : StampSeconds, betweenRounds,
+            betweenRounds ? (int)RoundSeconds : (int)Math.Min(RoundSeconds, _clock));
         FinishDetail = detail;
     }
 
@@ -1370,5 +1407,11 @@ internal sealed partial class Bout
         public int[] RoundKD;
     }
 
-    private readonly record struct Finish(int Winner, FightMethod Method, int Round, int TimeSeconds, bool BetweenRounds);
+    /// <summary><paramref name="TimeSeconds"/> is the stamped time the result shows; <paramref name="ClockSeconds"/>
+    /// the sim's own clock when it ended (the bell, for a finish in the exchange the bell cut off), which
+    /// is what the fighters actually fought.</summary>
+    private readonly record struct Finish(int Winner, FightMethod Method, int Round, int TimeSeconds, bool BetweenRounds, int ClockSeconds);
+
+    /// <summary>The sim's clock in the round the bout ended in: the full round for a decision or draw.</summary>
+    internal int EndClockSeconds => _finish?.ClockSeconds ?? (int)RoundSeconds;
 }

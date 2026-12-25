@@ -18,7 +18,10 @@ public class OriginsEngineTests
     /// <see cref="FightLab.TextGolden"/> captured on main (f88491b) BEFORE any Origins engine change:
     /// 400 bouts, results, cards and every play-by-play line. It must never move with this work.
     /// </summary>
-    private const string TextGoldenMain = "65b8adb69e8d5ab5";
+    // Moved on engine/final-exchange-clock (was 65b8adb69e8d5ab5) by the clock alone: a finish in the bell exchange is
+    // stamped inside the round, and every line's countdown now counts from the same whole second as the result. With
+    // the stamps cut off, every line and result is as it was (FinishClockTests.OnlyTheClockMoved).
+    private const string TextGoldenMain = "b09c56b96e241d1a";
 
     private static FightRules Crucible => OriginsPromotions.All[0].ToFightRules();
     private static FightRules Shinken => OriginsPromotions.All[1].ToFightRules();
