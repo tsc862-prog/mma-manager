@@ -141,15 +141,9 @@ public static class CrashGuard
                 return null;
             // A fight night held between fight week and the card must not be written: the save would keep the rolled
             // card without the held generator, and loading it would roll fight week again. The autosave stands.
-            if (vm.NightOnHold)
+            if (RescueRefusal(vm) is { } why)
             {
-                WriteLog(new InvalidOperationException("fight night on hold"), "(rescue save skipped: a fight night was on hold)");
-                return null;
-            }
-            // A card that broke off while it was being run: some bouts fought, the card still scheduled. Not written either.
-            if (vm.NightBroken)
-            {
-                WriteLog(new InvalidOperationException("fight night broke off"), "(rescue save skipped: a card broke off part-way through)");
+                WriteLog(new InvalidOperationException(why), $"(rescue save skipped: {why})");
                 return null;
             }
             string dir = Path.Combine(Dir, "Rescue");
@@ -164,6 +158,16 @@ public static class CrashGuard
             return null;
         }
     }
+
+    /// <summary>
+    /// Why no rescue save may be written for this world (null when one may): a fight night held between fight week and
+    /// the card (the save would keep the rolled card without the held generator, and a reload would roll fight week
+    /// again), or a night that failed from fight week onward and left the world half-run.
+    /// </summary>
+    internal static string? RescueRefusal(MainViewModel vm) =>
+        vm.NightOnHold ? "a fight night was on hold"
+        : vm.NightBroken ? "a fight night broke off part-way through"
+        : null;
 
     private static void WriteLog(Exception ex, string? note)
     {

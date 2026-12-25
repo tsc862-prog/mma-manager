@@ -1169,7 +1169,14 @@ public sealed partial class MainViewModel : ObservableObject
         if (_world is null || ev.Format == EventFormat.Tournament) return;
         // From here until RunEventLive has taken the held night, the world must not be written (NightOnHold).
         // A retry after a failure (the pause window threw) gets the same report back: nothing is rolled twice.
-        if (_tick.PrepareFightNight(_world, ev) is not { } report) return;
+        // A failure inside fight week itself holds nothing (the tick only keeps a night it finished rolling) and may
+        // leave the week half applied (bouts pulled, injuries set, letters sent): the world is broken, not held, so
+        // nothing writes it and the night is never rolled again. (A failure after this, in the pause window, leaves
+        // the night properly held: that stays a hold, recoverable from the fight-night bar.)
+        FightNightReport? report;
+        try { report = _tick.PrepareFightNight(_world, ev); }
+        catch { MarkNightBroken(ev); throw; }
+        if (report is null) return;
         _heldNight = ev;
         if (!report.AnythingHappened) return;
         var vm = new FightNightPauseViewModel(_world, _tick, ev, report, live);
@@ -1214,13 +1221,15 @@ public sealed partial class MainViewModel : ObservableObject
     private void RunTheNight(Core.Model.Event ev, bool playByPlay)
     {
         try { _tick.RunEventLive(_world, ev, playByPlay); }
-        catch
-        {
-            _brokenNightWorld = _world;
-            _brokenNightName = ev.Name;
-            StatusText = NightBrokenLine;
-            throw;
-        }
+        catch { MarkNightBroken(ev); throw; }
+    }
+
+    // This world's night failed from fight week onward: refuse every write and every re-run until another world is loaded.
+    private void MarkNightBroken(Core.Model.Event ev)
+    {
+        _brokenNightWorld = _world;
+        _brokenNightName = ev.Name;
+        StatusText = NightBrokenLine;
     }
 
     /// <summary>The last fight-night pause shown (null when the night was quiet), for the harness.</summary>
