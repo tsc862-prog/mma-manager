@@ -499,7 +499,7 @@ public sealed class NegotiationSession
     public static bool IsLastAnswer(NegotiationView v) => v.Outcome == TalkOutcome.Open && v.Patience == 1;
 
     /// <summary>The sentence he adds to a counter that leaves him one point of patience: the next refusal ends the talks.</summary>
-    public const string LastAnswer = "That's my last answer. Meet my number, or we're done here.";
+    public const string LastAnswer = "That's my last answer. Meet my number, or I walk.";
 
     // His counter with the last-answer sentence closing it, inside his quote.
     private static string LastWord(string line) =>
