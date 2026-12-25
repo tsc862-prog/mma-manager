@@ -2515,6 +2515,54 @@ public partial class App : Application
                         Console.WriteLine($"RENDERAPP inboxlive after answering '{call.Kind}' from the desk: {Line(before)}; place kept {kept}");
                     }
                     else Console.WriteLine("RENDERAPP inboxlive: no desk call pending to answer");
+
+                    // D: closed with a letter far down open, a week goes by, opened again from the taskbar: the list starts
+                    // at the top (the new mail), the old letter still open on the right. E: opened by a deep link to that
+                    // letter instead: the list goes down to it.
+                    void CloseInbox() { if (vm.Desktop.Windows.FirstOrDefault(x => x.Spec.Id == "inbox") is { } iw) vm.Desktop.Close(iw); Layout(); }
+                    var far = vm.Mail.Letters.LastOrDefault();
+                    if (far is not null)
+                    {
+                        vm.Mail.Selected = far;
+                        Layout();
+                        CloseInbox();
+                        int before = lw.Mail.Count;
+                        Step();
+                        // (never shown here, so no Unloaded: the closed view must have let go on the week's refresh)
+                        bool letGo = MmaManager.Wpf.Views.InboxView.Wired == 0;
+                        allOk &= letGo;
+                        Console.WriteLine($"RENDERAPP inboxlive closed inbox let go of the inbox after the week's refresh: {letGo} ({MmaManager.Wpf.Views.InboxView.Wired} wired)");
+                        vm.Desktop.Open("inbox");
+                        Layout(); Layout();
+                        var sv = LettersList() is { } ld ? ScrollOf(ld) : null;
+                        var top = TopRow();
+                        bool atTop = sv is not null && sv.VerticalOffset <= 0.5 && top is { } t && ReferenceEquals(t.Model, Enumerable.Reverse(lw.Mail).FirstOrDefault());
+                        bool stillOpen = ReferenceEquals(vm.Mail.Selected?.Model, far.Model);
+                        allOk &= atTop && stillOpen;
+                        Console.WriteLine($"RENDERAPP inboxlive reopened from the taskbar after a week (mail {before} -> {lw.Mail.Count}): scrolled to {sv?.VerticalOffset:0.#}, "
+                                          + $"newest at the top {atTop}; '{far.Subject}' still open {stillOpen}");
+                        Snap("reopened");
+
+                        CloseInbox();
+                        vm.OpenLetter(far.Model);
+                        Layout(); Layout();
+                        bool oneWired = MmaManager.Wpf.Views.InboxView.Wired == 1;
+                        allOk &= oneWired;
+                        Console.WriteLine($"RENDERAPP inboxlive after the deep link: views wired {MmaManager.Wpf.Views.InboxView.Wired} (only the open one {oneWired})");
+                        var list = LettersList();
+                        var sve = list is null ? null : ScrollOf(list);
+                        int farAt = list is null ? -1 : list.Items.IndexOf(vm.Mail.Selected);
+                        bool shows = false;
+                        if (list is not null && sve is not null && farAt >= 0 && list.ItemContainerGenerator.ContainerFromIndex(farAt) is FrameworkElement row && row.IsArrangeValid)
+                        {
+                            double y = row.TransformToAncestor(sve).Transform(new Point(0, 0)).Y;
+                            shows = y >= -0.5 && y + row.ActualHeight <= sve.ViewportHeight + 0.5;
+                        }
+                        bool right = ReferenceEquals(vm.Mail.Selected?.Model, far.Model);
+                        allOk &= shows && right;
+                        Console.WriteLine($"RENDERAPP inboxlive opened by a deep link to '{far.Subject}': open {right}, row {farAt} in view {shows}, scrolled to {sve?.VerticalOffset:0.#} of {sve?.ScrollableHeight:0.#}");
+                        Snap("deeplink");
+                    }
                     Console.WriteLine(allOk ? "RENDERAPP INBOXLIVE OK" : "RENDERAPP INBOXLIVE FAIL");
                 }
                 // --profile <people|plain>: open the Fighter Profile on a fighter with a people passage (mentor, family,

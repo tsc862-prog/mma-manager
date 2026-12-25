@@ -217,6 +217,18 @@ public sealed class MailViewModel : ObservableObject
     /// <summary>A letter was opened from elsewhere (<see cref="OpenLetter"/>): the view brings it into view.</summary>
     public event Action? Revealed;
 
+    private bool _scrollToOpen;
+    /// <summary>
+    /// True once after <see cref="OpenLetter"/>, until a view takes it: the list should scroll to the letter it opened.
+    /// An inbox opened any other way starts at the top, where new mail lands, even with an old letter still open.
+    /// </summary>
+    public bool TakeScrollToOpen()
+    {
+        bool take = _scrollToOpen;
+        _scrollToOpen = false;
+        return take;
+    }
+
     private bool _listEmpty;
     public bool ListEmpty { get => _listEmpty; private set => Set(ref _listEmpty, value); }
 
@@ -254,6 +266,7 @@ public sealed class MailViewModel : ObservableObject
         _selectedMessage = message;
         _revealSelected = true;
         Attach(world);
+        _scrollToOpen = true;
         Revealed?.Invoke();
     }
 
