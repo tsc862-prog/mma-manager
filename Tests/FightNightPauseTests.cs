@@ -312,6 +312,66 @@ public class FightNightPauseTests
         Assert.Equal(booked.Count - r.Lost.Count, same);
     }
 
+    // ---- a stranded man who stands in for another lost bout settles his own: nobody fights twice on one card ----
+
+    [Fact]
+    public void AStrandedManBookedIntoAnotherLostBout_SettlesHisOwn_AndNobodyFightsTwice()
+    {
+        // Built directly on a quiet night (nothing rolled): two bouts of one division come off the card the way a
+        // pullout takes them (the red corner hurt, the bout removed, the loss recorded on the report).
+        const ulong seed = 3;
+        int burn = Find(seed, Kind.EightBouts, (_, p) => p.Pulls.Count == 0 && p.Misses.Count == 0);
+        var (w, ev) = Setup(seed, burn, Kind.EightBouts);
+        var tick = new WorldTick();
+        var r = tick.PrepareFightNight(w, ev)!;
+        Assert.False(r.AnythingHappened);
+        var pair = ev.Card.GroupBy(f => (f.WeightClass, w.Get(f.RedCorner)!.Sex)).First(g => g.Count() >= 2).Take(2).ToList();
+        var billing = pair.ToDictionary(f => f, f => ev.Card.IndexOf(f));
+        LostBout Lose(Fight f)
+        {
+            var hurt = w.Get(f.RedCorner)!;
+            hurt.Status = FighterStatus.Injured;
+            hurt.CurrentInjury = new Injury { Severity = InjurySeverity.Minor, Description = "a training-camp injury", OccurredOn = ev.Date, ExpectedReturn = ev.Date.AddDays(30) };
+            ev.Card.Remove(f);
+            var lost = new LostBout(f, hurt.Id, LostBoutCause.FightWeekInjury, "a training-camp injury", false, billing[f]);
+            r.LostList.Add(lost);
+            return lost;
+        }
+        var a = Lose(pair[0]);
+        var b = Lose(pair[1]);
+        var p = a.Stranded;
+
+        // A's stranded man is a fair name for B (a natural save) ...
+        var forA = FightNight.StandIns(w, ev, a, 50).Where(s => s.Fighter.Id != b.Stranded).ToList();
+        Assert.NotEmpty(forA);
+        Assert.Contains(FightNight.StandIns(w, ev, b, 500), s => s.Fighter.Id == p);
+        Assert.True(tick.BookStandIn(w, ev, b, p, out var err), err);
+
+        // ... and that settles A: no names, no local, no booking, not unanswered.
+        Assert.Same(b.Replacement, a.StrandedRebooked(ev));
+        Assert.Null(b.StrandedRebooked(ev));   // answered with its own stand-in
+        Assert.True(a.IsSettled(ev));
+        Assert.DoesNotContain(a, r.Unanswered);
+        Assert.DoesNotContain(b, r.Unanswered);
+        Assert.Empty(FightNight.StandIns(w, ev, a, 500));
+        Assert.False(FightNight.CanBookLocal(w, ev, a));
+        Assert.False(tick.BookStandIn(w, ev, a, forA[0].Fighter.Id, out err));
+        Assert.Contains("already back on the card", err);
+        Assert.False(tick.BookLocalStandIn(w, ev, a, PrimaryStyle.Striker, out err));
+        Assert.Contains("already back on the card", err);
+        Assert.False(r.WouldBeCancelled);
+
+        static void NoOneTwice(Event e)
+        {
+            var corners = e.Card.SelectMany(f => new[] { f.RedCorner, f.BlueCorner }).ToList();
+            Assert.Equal(corners.Count, corners.Distinct().Count());
+        }
+        NoOneTwice(ev);
+        tick.RunEventLive(w, ev, playByPlay: false);
+        Assert.Equal(EventStatus.Completed, ev.Status);
+        NoOneTwice(ev);
+    }
+
     // ---- (e): no stand-in is hurt, suspended, retired, on this card or on another card ----
 
     [Fact]

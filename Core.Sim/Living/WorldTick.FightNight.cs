@@ -46,6 +46,19 @@ public sealed class LostBout
     public int BillingIndex { get; }
     /// <summary>The stand-in bout the player made of it at the pause (null while unanswered).</summary>
     public Fight? Replacement { get; internal set; }
+
+    /// <summary>
+    /// The bout the stranded corner is in now when the player has put him back on the card ANOTHER way - as the
+    /// stand-in for a different lost bout - so this one is settled by his move and takes no stand-in of its own
+    /// (null if he is not on the card, or if this bout was answered with its own <see cref="Replacement"/>).
+    /// Read-only, draw-free.
+    /// </summary>
+    public Fight? StrandedRebooked(Event ev) =>
+        Replacement is not null ? null
+        : ev.Card.FirstOrDefault(f => f.RedCorner == Stranded || f.BlueCorner == Stranded);
+
+    /// <summary>Answered with a stand-in, or settled because the stranded corner was booked into another lost bout.</summary>
+    public bool IsSettled(Event ev) => Replacement is not null || StrandedRebooked(ev) is not null;
 }
 
 /// <summary>A corner who missed weight at the weigh-ins (<see cref="Storylines.RollWeightMisses"/>); the bout goes ahead.</summary>
@@ -103,8 +116,9 @@ public sealed class FightNightReport
     /// <summary>Anything at all for the player to hear about before the doors open.</summary>
     public bool AnythingHappened => LostList.Count > 0 || MissList.Count > 0 || BeltOffList.Count > 0;
 
-    /// <summary>Lost bouts the player has not answered with a stand-in.</summary>
-    public IEnumerable<LostBout> Unanswered => LostList.Where(l => l.Replacement is null);
+    /// <summary>Lost bouts still open: not answered with a stand-in, and the stranded corner not already back on the card
+    /// as another lost bout's stand-in (<see cref="LostBout.StrandedRebooked"/>).</summary>
+    public IEnumerable<LostBout> Unanswered => LostList.Where(l => !l.IsSettled(Event));
     /// <summary>
     /// Run as it stands, the card would be CANCELLED: nothing is left on it (the house pads only a card that still has
     /// a bout). After fight week took bouts off, that is the cancellation with the standing hit
@@ -210,11 +224,13 @@ public static class FightNight
     /// division as the stranded man, active and match-ready on the night (not injured, suspended or retired), not a
     /// local, not on a spent deal or in a bidding war, a free agent with three pro bouts; never anyone on this card,
     /// committed to another scheduled card or fought on another card tonight. Empty when the stranded corner is gone
-    /// or can't fight. Read-only and draw-free.
+    /// or can't fight, or the bout is settled (<see cref="LostBout.IsSettled"/>). The stranded corner of ANOTHER lost
+    /// bout tonight is a fair name (he is free and in camp shape): booking him settles his own bout, which then takes
+    /// no stand-in. Read-only and draw-free.
     /// </summary>
     public static IReadOnlyList<StandIn> StandIns(World world, Event ev, LostBout lost, int max = 8)
     {
-        if (lost.Replacement is not null || world.Get(ev.Promotion) is not { } promo) return Array.Empty<StandIn>();
+        if (lost.IsSettled(ev) || world.Get(ev.Promotion) is not { } promo) return Array.Empty<StandIn>();
         if (world.Get(lost.Stranded) is not { } stay || !stay.IsMatchReady(ev.Date)) return Array.Empty<StandIn>();
 
         var booked = ForwardCalendar.Committed(world);
@@ -254,7 +270,7 @@ public static class FightNight
     /// </summary>
     public static bool CanBookLocal(World world, Event ev, LostBout lost)
     {
-        if (lost.Replacement is not null || world.Get(ev.Promotion) is not { } promo) return false;
+        if (lost.IsSettled(ev) || world.Get(ev.Promotion) is not { } promo) return false;
         if (world.Get(lost.Stranded) is not { LocalTalent: false } stay || stay.Contract?.Promotion != ev.Promotion
             || Contracts.DealWindow.OutOfDeal(world, stay) || !stay.IsMatchReady(ev.Date)) return false;
         bool outWasLocal = world.Get(lost.Out) is { LocalTalent: true };
@@ -285,8 +301,10 @@ public sealed partial class WorldTick
     /// the night that comes before the card, in the same order and on the same keyed stream as
     /// <see cref="RunEventLive"/> (the fight-night guard, fight-week pullouts, the weigh-ins), and returns what it did
     /// to the card. The generator, in its state after those rolls, is held on this <see cref="WorldTick"/>, keyed by
-    /// event; <see cref="RunEventLive"/> (or the tick, if it reaches the card first) continues from it, so a player
-    /// who answers nothing gets exactly the night the one-call path gives.
+    /// event; <see cref="RunEventLive"/> continues from it, so a player who answers nothing gets exactly the night the
+    /// one-call <see cref="RunEventLive"/> gives. If the weekly tick reaches a paused card first, it finishes it from
+    /// the same held generator (the event's keyed stream), not the week's shared stream the tick would otherwise use
+    /// for that card - so it is the live night, never fight week rolled twice.
     /// <para>The contract. The pause is IN MEMORY ONLY: nothing is saved, and the world must not be saved, loaded or
     /// otherwise changed between the two steps except through the pause's own answers
     /// (<see cref="BookStandIn"/>, <see cref="BookLocalStandIn"/>). A save taken mid-pause would hold the rolled card
@@ -370,6 +388,11 @@ public sealed partial class WorldTick
         if (held is null) { error = "This card is not paused on fight night."; return false; }
         if (!held.Report.LostList.Contains(lost)) { error = "That bout did not come off this card tonight."; return false; }
         if (lost.Replacement is not null) { error = "That bout already has a stand-in."; return false; }
+        if (lost.StrandedRebooked(ev) is not null)
+        {
+            error = $"{world.Get(lost.Stranded)?.FullName ?? "The stranded fighter"} is already back on the card.";
+            return false;
+        }
         return true;
     }
 
