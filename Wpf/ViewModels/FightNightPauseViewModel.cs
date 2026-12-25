@@ -31,8 +31,6 @@ public sealed class FightNightPauseViewModel : ObservableObject
         // A belt lost at the scale first: that is the one he must not find out about afterwards.
         foreach (var m in report.WeightMisses.OrderByDescending(m => m.ChampionStripped).ThenByDescending(m => m.TitleOffTheLine is not null))
             Misses.Add(new PauseMiss(world, m));
-        foreach (var b in report.BeltsOff)
-            BeltsOff.Add($"{BeltName(b.Belt)} is off {Matchup(b.Bout)}: the fight-night check found the belt can't be fought for tonight. The bout goes ahead as a non-title fight.");
         RunCommand = new RelayCommand(Run, () => !IsFinished);
         Refresh();
     }
@@ -75,6 +73,14 @@ public sealed class FightNightPauseViewModel : ObservableObject
     {
         foreach (var l in Lost) l.Refresh();
         var r = Report;
+
+        // Belts the fight-night check took off, worded from the card as it stands: the check runs before the fight-week
+        // pullouts, so the bout may since have come off the card itself.
+        BeltsOff.Clear();
+        foreach (var b in r.BeltsOff)
+            BeltsOff.Add(StillOnCard(b.Bout)
+                ? $"{BeltName(b.Belt)} is off {Matchup(b.Bout)}: the fight-night check found the belt can't be fought for tonight. The bout goes ahead as a non-title fight."
+                : $"{BeltName(b.Belt)} came off {Matchup(b.Bout)} at the fight-night check, and the bout was then lost in fight week (see above): neither the belt nor the bout is on tonight.");
         IsCancelling = r.WouldBeCancelled;
 
         // The most important thing first.
@@ -118,7 +124,12 @@ public sealed class FightNightPauseViewModel : ObservableObject
         else if (r.Lost.Count > 0)
         {
             Headline = r.Lost.Count == 1 ? $"A bout came off the card: {Name(r.Lost[0].Out)} is out." : $"{r.Lost.Count} bouts came off the card in fight week.";
-            Lede = open == 0 ? "Every hole is filled. The doors are about to open." : "Find a stand-in below, or leave it off and the card goes ahead without it.";
+            // "Every hole is filled" only when every lost bout has a real stand-in; a bout settled by its stranded man's
+            // move stays off the card.
+            int stayOff = r.Lost.Count(l => l.Replacement is null);
+            Lede = open > 0 ? "Find a stand-in below, or leave it off and the card goes ahead without it."
+                : stayOff == 0 ? "Every hole is filled. The doors are about to open."
+                : $"Nothing is left to answer: {Plural(stayOff, "bout")} {(stayOff == 1 ? "stays" : "stay")} off the card.";
         }
         else if (r.WeightMisses.Count > 0)
         {
@@ -126,10 +137,16 @@ public sealed class FightNightPauseViewModel : ObservableObject
             Headline = r.WeightMisses.Count == 1 ? $"{Name(m.Misser)} missed weight." : $"{r.WeightMisses.Count} fighters missed weight.";
             Lede = "The bouts go ahead at a catchweight; the fines go to the house.";
         }
-        else
+        else if (r.BeltsOff.Any(b => StillOnCard(b.Bout)))
         {
+            // (only bouts still on the card: one that was then lost is a lost bout, headlined above)
             Headline = "A belt came off the card before the doors opened.";
             Lede = "The bout goes ahead, but not for the title.";
+        }
+        else
+        {
+            Headline = "Fight week changed the card.";
+            Lede = "What came off and why is below.";
         }
 
         // The footer: what happens now, as it stands.
@@ -150,6 +167,7 @@ public sealed class FightNightPauseViewModel : ObservableObject
             : "";
         PrimaryText = r.WouldBeCancelled ? "Call the card off" : _live ? "Start the broadcast" : "Open the doors";
         OnPropertyChanged(nameof(HasLost));
+        OnPropertyChanged(nameof(HasBeltsOff));
     }
 
     private void Run()
@@ -189,6 +207,9 @@ public sealed class FightNightPauseViewModel : ObservableObject
     internal string Matchup(Fight f) => $"{Billed(f.RedCorner)} vs {Billed(f.BlueCorner)}";
     // A local in a bout is billed as the night bills him ("Local Grappler"); nobody knows his name yet.
     internal string Billed(FighterId id) => _w.Get(id) is { } f ? (f.LocalTalent ? LocalScene.BilledName(f) : f.FullName) : "a local";
+    // Is this bout still on tonight's card (not lost in fight week)?
+    private bool StillOnCard(Fight f) => _ev.Card.Contains(f) && !Report.Lost.Any(l => ReferenceEquals(l.Bout, f));
+
     // Where a stand-in bout sits: the slot of the lost bout it replaced.
     internal string SlotOf(Fight f) => Report.Lost.FirstOrDefault(l => ReferenceEquals(l.Replacement, f)) is { } l
         ? l.WasMainEvent ? "the main event slot" : $"bout {l.BillingIndex + 1}'s slot"

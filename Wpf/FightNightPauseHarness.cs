@@ -1,4 +1,4 @@
-﻿using System.IO;
+using System.IO;
 using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
@@ -154,6 +154,12 @@ internal static class FightNightPauseHarness
         try { vm.SimTonightCommand.Execute(null); } catch (InvalidOperationException) { threw = true; }
         Check(threw && ev.Status == EventStatus.Scheduled, $"the failure left the card unrun: {ev.Status}");
         Check(vm.NightOnHold, "still held after the failure: Save, Autosave, Advance and the rescue save refuse");
+        // (only safe because the hold is up: otherwise Save would open its file dialog)
+        var day = w.CurrentDate;
+        vm.SaveCommand.Execute(null);
+        Check(vm.StatusText.StartsWith("Tonight's card is waiting at the doors"), $"Save says why it refused: '{vm.StatusText}'");
+        vm.AdvanceWeekCommand.Execute(null);
+        Check(vm.StatusText.StartsWith("Tonight's card is waiting at the doors") && w.CurrentDate == day, $"Advance says why it refused: '{vm.StatusText}'");
         int cardNow = ev.Card.Count;
         bool same = false;
         MainViewModel.HeadlessPauseAnswer = pause =>

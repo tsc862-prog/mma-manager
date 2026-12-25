@@ -917,7 +917,8 @@ public sealed partial class MainViewModel : ObservableObject
 
     private void Advance(int weeks)
     {
-        if (_world is null || IsSkipping || NightOnHold) return;
+        if (_world is null || IsSkipping) return;
+        if (NightOnHold) { StatusText = NightOnHoldLine; return; }
         // No house of the player's: the spectator's clock (stops on the sport's big moments, then Ringside).
         if (IsObserving) { AdvanceWatching(weeks, toChapter: false); return; }
         Moments.Reset();   // a moment never holds the clock: moving on takes it down (and what waited behind it)
@@ -1183,6 +1184,9 @@ public sealed partial class MainViewModel : ObservableObject
     /// removed, or another world is loaded) and can never stick. While it holds, nothing may save, autosave or advance
     /// (a save would keep the rolled card without the generator, and a reload would roll fight week again).
     /// </summary>
+    // What Save and Advance say while the night is held (reachable after the crash guard's "keep playing" in the pause).
+    private const string NightOnHoldLine = "Tonight's card is waiting at the doors: run it (Watch Live or Sim Result) before saving or moving on.";
+
     internal bool NightOnHold => _heldNight is { } held && _world is not null && _tick.PreparedFightNight(_world, held) is not null;
 
     /// <summary>The last fight-night pause shown (null when the night was quiet), for the harness.</summary>
@@ -1193,7 +1197,8 @@ public sealed partial class MainViewModel : ObservableObject
 
     private void Save()
     {
-        if (_world is not { } world || IsSkipping || NightOnHold) return;
+        if (_world is not { } world || IsSkipping) return;
+        if (NightOnHold) { StatusText = NightOnHoldLine; return; }
 
         // Default the save name to the org so a career's saves sort together.
         string name = world.Get(world.PlayerPromotion)?.Abbreviation.ToLowerInvariant() is { Length: > 0 } abbr
