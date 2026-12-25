@@ -58,8 +58,7 @@
             </Grid.ColumnDefinitions>
 
             <!-- the letters -->
-            <ListBox ItemsSource="{Binding Letters}" SelectedItem="{Binding Selected}" BorderThickness="0" Background="Transparent"
-                     SelectionChanged="Letters_SelectionChanged"
+            <ListBox x:Name="LettersList" ItemsSource="{Binding Letters}" SelectedItem="{Binding Selected}" BorderThickness="0" Background="Transparent"
                      ItemTemplate="{StaticResource LetterRowTemplate}" ItemContainerStyle="{StaticResource LetterListItem}"
                      ScrollViewer.HorizontalScrollBarVisibility="Disabled" VirtualizingPanel.ScrollUnit="Pixel"
                      VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling" />

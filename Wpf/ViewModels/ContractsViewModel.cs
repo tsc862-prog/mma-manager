@@ -102,6 +102,12 @@ public sealed class ContractsViewModel : ObservableObject
     /// <summary>Raised after a signing/release so the shell can refresh balance and rosters.</summary>
     public Action? OnChanged { get; set; }
 
+    /// <summary>
+    /// Raised when the table ends without a signature but the world moved (he walked out; a final offer went in
+    /// writing): the desk surfaces that read talks redraw, while this desk keeps him across the table.
+    /// </summary>
+    public Action? OnTalksMoved { get; set; }
+
     private FighterId? _targetId;
     private bool _targetIsOwn;
     private ContractExpectations? _expectations;
@@ -423,12 +429,14 @@ public sealed class ContractsViewModel : ObservableObject
             Response = DealWindow.TalksClosed(_world, f)
                 ? Lifers.Gendered(f, $"{f.FullName} walked out — talks are closed, and on {f.Contract!.WindowEndsOn:MMM d} he tests the market.")
                 : Lifers.Gendered(f, $"{f.FullName} walked out — he won't talk again until {cooloff:MMM d}.");
+            OnTalksMoved?.Invoke();   // the briefing and Home say he walked (his window card, the talks-closed line)
         }
         else if (session.RivalOffer is { Final: not null } lodged && session.Outcome != TalkOutcome.TheyWalked)
         {
             ResponseTone = "Good";
             Response = $"Your final offer to {f.FullName} is in writing — you'll hear within the week"
                        + (_world.Get(lodged.From) is { } rival ? $" whether it beats {rival.Abbreviation}." : ".");
+            OnTalksMoved?.Invoke();   // the briefing's rival-offer card says your offer is in writing
         }
         else
         {

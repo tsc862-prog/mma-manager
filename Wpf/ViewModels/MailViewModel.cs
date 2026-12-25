@@ -209,6 +209,14 @@ public sealed class MailViewModel : ObservableObject
         }
     }
     public bool HasSelection => _selected is not null;
+
+    /// <summary>The letter list is about to be rebuilt (a refresh, a folder): the view notes where it is scrolled.</summary>
+    public event Action? Rebuilding;
+    /// <summary>The letter list was rebuilt: the view puts the list back where the player was (the top stays the top).</summary>
+    public event Action? Rebuilt;
+    /// <summary>A letter was opened from elsewhere (<see cref="OpenLetter"/>): the view brings it into view.</summary>
+    public event Action? Revealed;
+
     private bool _listEmpty;
     public bool ListEmpty { get => _listEmpty; private set => Set(ref _listEmpty, value); }
 
@@ -246,6 +254,7 @@ public sealed class MailViewModel : ObservableObject
         _selectedMessage = message;
         _revealSelected = true;
         Attach(world);
+        Revealed?.Invoke();
     }
 
     /// <summary>Open the letter a desk decision was written in. False (nothing changed) when it has none.</summary>
@@ -295,6 +304,7 @@ public sealed class MailViewModel : ObservableObject
 
     private void Refilter()
     {
+        Rebuilding?.Invoke();
         Letters.Clear();
         foreach (var l in _all.Where(l => _folderKey == MailFolder.Everything || l.Folders.Contains(_folderKey)))
             Letters.Add(l);
@@ -306,6 +316,7 @@ public sealed class MailViewModel : ObservableObject
         else _selectedMessage = null;
         OnPropertyChanged(nameof(Selected));
         OnPropertyChanged(nameof(HasSelection));
+        Rebuilt?.Invoke();
     }
 
     private void MarkAllRead()

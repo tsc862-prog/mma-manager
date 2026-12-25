@@ -2422,6 +2422,101 @@ public partial class App : Application
                     Console.WriteLine($"RENDERAPP letter: '{letter?.Subject}' from {letter?.Sender} — actions: {string.Join(" | ", letter?.Actions.Select(a => a.Text) ?? Array.Empty<string>())}");
                     Layout();
                 }
+                // --inboxlive (inbox): the Inbox open on a letter while the world moves on (weeks, a show of ours, a desk
+                // answer). After each, what the laid-out list shows: its row count against the inbox's own, the newest
+                // letter on top, the open letter still open, and where the list is scrolled.
+                if (e.Args.Contains("--inboxlive") && appId == "inbox")
+                {
+                    var lw = vm.LiveWorld!;
+                    System.Windows.Controls.ListBox? LettersList() => FindAll<System.Windows.Controls.ListBox>(root).FirstOrDefault(l => ReferenceEquals(l.ItemsSource, vm.Mail.Letters));
+                    System.Windows.Controls.ScrollViewer? ScrollOf(DependencyObject d) => FindAll<System.Windows.Controls.ScrollViewer>(d).FirstOrDefault();
+                    // The first letter showing at the top of the list, and how far down it sits (null: no rows laid out).
+                    (MmaManager.Core.Model.MailMessage Model, double Y)? TopRow()
+                    {
+                        if (LettersList() is not { } list || ScrollOf(list) is not { } sv) return null;
+                        for (int i = 0; i < list.Items.Count; i++)
+                            if (list.ItemContainerGenerator.ContainerFromIndex(i) is FrameworkElement row && row.IsArrangeValid)
+                            {
+                                double y = row.TransformToAncestor(sv).Transform(new Point(0, 0)).Y;
+                                if (y + row.ActualHeight > 0) return ((list.Items[i] as LetterModel)!.Model, y);
+                            }
+                        return null;
+                    }
+                    void Snap(string tag)
+                    {
+                        var rtb = new RenderTargetBitmap(W, H, 96, 96, PixelFormats.Pbgra32);
+                        rtb.Render(root);
+                        var enc = new PngBitmapEncoder(); enc.Frames.Add(BitmapFrame.Create(rtb));
+                        string pth = e.Args[^1];
+                        string sp = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(pth))!, Path.GetFileNameWithoutExtension(pth) + "-" + tag + ".png");
+                        using (var fs = File.Create(sp)) enc.Save(fs);
+                        Console.WriteLine($"RENDERAPP inboxlive {tag} -> {sp}");
+                    }
+                    void Step()
+                    {
+                        if (vm.IsFightNight) vm.SimTonightCommand.Execute(null); else vm.AdvanceWeekCommand.Execute(null);
+                        Layout(); Layout();
+                    }
+                    vm.Mail.ShowFolder(MailFolder.Everything);
+                    Layout();
+                    var openOn = vm.Mail.Letters.Skip(Math.Min(3, Math.Max(0, vm.Mail.Letters.Count - 1))).FirstOrDefault();
+                    vm.Mail.Selected = openOn;
+                    Layout();
+                    bool allOk = openOn is not null;
+                    string Line(int mailBefore)
+                    {
+                        var list = LettersList();
+                        var sv = list is null ? null : ScrollOf(list);
+                        var newest = Enumerable.Reverse(lw.Mail).FirstOrDefault();
+                        bool rows = list is not null && list.Items.Count == vm.Mail.Letters.Count && vm.Mail.Letters.Count == lw.Mail.Count;
+                        bool open = openOn is null || ReferenceEquals(vm.Mail.Selected?.Model, openOn.Model)
+                                                     && ReferenceEquals((list?.SelectedItem as LetterModel)?.Model, openOn.Model);
+                        allOk &= rows && open;
+                        return $"mail {mailBefore} -> {lw.Mail.Count}; list rows {list?.Items.Count} (inbox {vm.Mail.Letters.Count}) match {rows}; open letter still open {open}; "
+                               + $"scrolled to {sv?.VerticalOffset:0.#} of {sv?.ScrollableHeight:0.#}; newest '{newest?.Subject}'";
+                    }
+
+                    // A: the list at the top with a letter open. The new letters come in on top, in view.
+                    if (LettersList() is { } la && ScrollOf(la) is { } sva) { sva.ScrollToTop(); Layout(); }
+                    for (int wk = 0; wk < 2; wk++)
+                    {
+                        int before = lw.Mail.Count;
+                        Step();
+                        var top = TopRow();
+                        bool newestShows = top is { } t && ReferenceEquals(t.Model, Enumerable.Reverse(lw.Mail).FirstOrDefault()) && t.Y >= -0.5;
+                        allOk &= newestShows;
+                        Console.WriteLine($"RENDERAPP inboxlive at the top, after week {wk + 1}: {Line(before)}; newest letter showing at the top {newestShows}");
+                    }
+                    Snap("top");
+
+                    // B: scrolled down the list. A refresh keeps the same letter at the same height.
+                    if (LettersList() is { } lb && ScrollOf(lb) is { } svb) { svb.ScrollToVerticalOffset(svb.ScrollableHeight / 2); Layout(); }
+                    var held = TopRow();
+                    {
+                        int before = lw.Mail.Count;
+                        Step();
+                        var now = TopRow();
+                        bool kept = held is { } h && now is { } n && ReferenceEquals(h.Model, n.Model) && Math.Abs(h.Y - n.Y) < 2;
+                        allOk &= kept;
+                        Console.WriteLine($"RENDERAPP inboxlive scrolled down, after a week: {Line(before)}; first letter showing '{held?.Model.Subject}' at {held?.Y:0.#} -> '{now?.Model.Subject}' at {now?.Y:0.#}: kept {kept}");
+                    }
+                    Snap("scrolled");
+
+                    // C: a desk answer refreshes the app too (no week passes).
+                    if (lw.Decisions.FirstOrDefault(d => d.State == MmaManager.Core.Model.DecisionState.Pending && d.Kind != MmaManager.Core.Model.DecisionKind.RivalOffer) is { } call)
+                    {
+                        int before = lw.Mail.Count;
+                        var heldC = TopRow();
+                        vm.Dashboard.DeclineDecisionCommand.Execute(call);
+                        Layout(); Layout();
+                        var nowC = TopRow();
+                        bool kept = heldC is { } h && nowC is { } n && ReferenceEquals(h.Model, n.Model) && Math.Abs(h.Y - n.Y) < 2;
+                        allOk &= kept;
+                        Console.WriteLine($"RENDERAPP inboxlive after answering '{call.Kind}' from the desk: {Line(before)}; place kept {kept}");
+                    }
+                    else Console.WriteLine("RENDERAPP inboxlive: no desk call pending to answer");
+                    Console.WriteLine(allOk ? "RENDERAPP INBOXLIVE OK" : "RENDERAPP INBOXLIVE FAIL");
+                }
                 // --profile <people|plain>: open the Fighter Profile on a fighter with a people passage (mentor, family,
                 // feud, camp; the richest one first) or one with none, to see the bio area both ways.
                 if (e.Args.Contains("--profile"))
@@ -3684,8 +3779,14 @@ public partial class App : Application
                         vm.Mail.ShowFolder(MailFolder.Digest);
                         if (vm.Mail.Letters.FirstOrDefault(l => !ReferenceEquals(l.Model, message)) is { } other) vm.Mail.Selected = other;
                         vm.Briefing.Attach(vm.LiveWorld!);
-                        var card = vm.Briefing.Waiting.FirstOrDefault(i => i.ActionText == "The letter ▸"
+                        MmaManager.Wpf.ViewModels.BriefingItem? DecisionCard() => vm.Briefing.Waiting.FirstOrDefault(i => i.ActionText == "The letter ▸"
                             && i.Text == MmaManager.Wpf.ViewModels.DeskCalls.Title(vm.LiveWorld!, decision));
+                        // A call that is the briefing's headline has no Waiting card: put another headline up (the last
+                        // card of ours, as a fight-night stop) so the call waits below it, and follow its own card.
+                        if (DecisionCard() is null && vm.LiveWorld!.Events.Values.Where(x => PlayerHouse.Is(vm.LiveWorld!, x.Promotion))
+                                .OrderBy(x => x.Date).ThenBy(x => x.Id.Value).LastOrDefault() is { } ours)
+                            vm.Briefing.Blocked(vm.LiveWorld!, ours);
+                        var card = DecisionCard();
                         if (card?.Command is { } go) go.Execute(null);
                         else
                         {
@@ -3698,7 +3799,7 @@ public partial class App : Application
                         bool inboxUp = vm.Desktop.Windows.Any(w => w.Spec.Id == "inbox");
                         Console.WriteLine($"The letter link ({(card is null ? "MainViewModel door" : "briefing card")}): opens '{open?.Subject}' -> right letter {right}, " +
                                           $"in the shown folder ({vm.Mail.FolderKey}) {listed}, inbox open {inboxUp}, read {message.Read}");
-                        if (!right || !listed || !inboxUp) throw new InvalidOperationException("\"The letter\" did not open the decision's own letter");
+                        if (card is null || !right || !listed || !inboxUp) throw new InvalidOperationException("\"The letter\" did not open the decision's own letter");
                         vm.Mail.ShowFolder(MailFolder.Everything);
                         letter = vm.Mail.Letters.First(l => ReferenceEquals(l.Model, message));
                         pass = letter.Actions.First(a => a.Text == "Pass");
@@ -3794,6 +3895,44 @@ public partial class App : Application
                     bool gone = !vm.Briefing.Waiting.Any(i => i.Text == item);
                     Console.WriteLine($"Briefing open over a renewal: '{item}' listed {listed} (via its own link {talk is not null}); signed {inked} ({renew.Contract?.FightsRemaining} fights now); item gone from the open briefing {gone}");
                     if (!listed || !inked || !gone) throw new InvalidOperationException("the open briefing kept a deal item after the deal was signed from it");
+
+                    // 2b. Bouts that came off a card because the man's deal ran out: the briefing's hole headline and its
+                    // "off your card" digest line say "re-sign him"; once he has re-signed, the open briefing says so.
+                    {
+                        var c1 = BookFromForm(21);
+                        var c2 = BookFromForm(28);
+                        var baseline = BriefingBaseline.Take(w);
+                        var pulled = new List<MmaManager.Core.Model.Fighter>();
+                        // One man from each card's top bout (either corner; a bout already pulled is gone from its card), so the
+                        // first hole headlines and the second is an "off your card" line in the digest.
+                        foreach (var c in new[] { c1, c2 })
+                        {
+                            if (c is null || c.Card.Count == 0) continue;
+                            var bout = c.Card[^1];
+                            var man = new[] { bout.RedCorner, bout.BlueCorner }.Select(id => w.Get(id))
+                                .FirstOrDefault(x => x is { Contract: { } } && !pulled.Contains(x));
+                            if (man is null) continue;
+                            man.Contract!.FightsRemaining = 0;   // (harness: the deal fought out elsewhere; the sim's own window then pulls the bout)
+                            MmaManager.Core.Sim.Contracts.DealWindow.Open(w, man, w.CurrentDate);
+                            pulled.Add(man);
+                        }
+                        vm.Briefing.AfterAdvance(w, baseline, new MmaManager.Core.Sim.Living.WorldTickReport { Date = w.CurrentDate }, 1);
+                        string Says() => $"[{vm.Briefing.Kicker}] {vm.Briefing.Headline} {vm.Briefing.Lede} || "
+                                         + string.Join(" | ", vm.Briefing.DigestShown.Where(i => i.Kicker == "OFF YOUR CARD").Select(i => $"{i.Text}: {i.Detail}"));
+                        string was = Says();
+                        bool asked = pulled.Count > 0 && was.Contains("re-sign");
+                        bool allInked = true;
+                        foreach (var man in pulled)
+                        {
+                            vm.Contracts.OpenTalksWith(man.Id);
+                            allInked &= vm.Contracts.SignAtTheirTerms();
+                        }
+                        string now = Says();
+                        bool settled = !now.Contains("re-sign him to book") && !now.Contains("re-sign her to book") && now.Contains("has re-signed since");
+                        Console.WriteLine($"Deal-up holes ({pulled.Count} pulled): before '{was}'");
+                        Console.WriteLine($"  after re-signing them (signed {allInked}): '{now}' -> asks to re-sign before {asked}, says re-signed after {settled}");
+                        if (!asked || !allInked || !settled) throw new InvalidOperationException("the open briefing still asked to re-sign a man who had re-signed");
+                    }
 
                     // 3. The stipend: the question names the room and the fee the click will bill.
                     var payer = w.RosterOf(promoP.Id).Where(f => f.Status == MmaManager.Core.Model.FighterStatus.Active && !f.CampStipend)
