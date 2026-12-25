@@ -132,6 +132,8 @@ public sealed class MailViewModel : ObservableObject
     /// <summary>Stop courting a free agent a rival has made an offer to (parameter = fighter id; asks first, refreshes).</summary>
     public ICommand? LetCourtedGoCommand { get; set; }
     public ICommand? PromoteCommand { get; set; }
+    /// <summary>Pay one of your fighters' camp stipend (parameter = fighter id; asks first with room and fee, refreshes).</summary>
+    public ICommand? PayStipendCommand { get; set; }
     public Action<int>? Navigate { get; set; }
     /// <summary>Run after an action that does not refresh the app by itself.</summary>
     public Action? AfterAction { get; set; }
@@ -573,7 +575,23 @@ public sealed class MailViewModel : ObservableObject
             else if (m.Category == MailCategory.FighterRequest && m.Subject.StartsWith("Callout:", StringComparison.Ordinal) && ours)
                 actions.Add(new LetterAction { Text = "Book Event ▸", Command = OpenTabCommand, Parameter = Tab.BookEvent });
             else if (m.Category == MailCategory.FighterRequest && m.Subject.Contains("bigger camp", StringComparison.Ordinal) && ours)
-                actions.Add(new LetterAction { Text = "Camps ▸", Command = OpenTabCommand, Parameter = Tab.Camps });
+            {
+                // The request carries its own answer: pay the stipend here (the room and the fee are asked first),
+                // or say plainly why it can't be paid today. The camp directory is a side door.
+                var room = about.Camp is { } cid ? w.Get(cid) : null;
+                if (about.CampStipend)
+                    note = Lifers.Gendered(about, $"Paid: he trains at {room?.Name ?? "a camp you pay for"} on your stipend.");
+                else if (player is not null && MmaManager.Core.Sim.Living.Camps.StipendPreview(w, player, about) is { } quote && PayStipendCommand is not null)
+                {
+                    note = $"{quote.Camp.Name} has a place: coaching {quote.Camp.CoachQuality}" + (room is null ? "" : $" against {room.CoachQuality} now")
+                           + $", {quote.MonthlyFee} a month.";
+                    actions.Add(new LetterAction { Text = Lifers.Gendered(about, "Pay his stipend") + $": {quote.Camp.Name}, {quote.MonthlyFee}/mo…",
+                        Command = Then(PayStipendCommand), Parameter = about.Id.Value, IsPrimary = true, Decides = false });
+                }
+                else note = Lifers.Gendered(about, "No better room in his region has a place right now: the stipend can't buy him a move today.");
+                actions.Add(new LetterAction { Text = "Profile", Command = AppCommands.OpenFighter, Parameter = about.Id.Value, IsPrimary = actions.Count == 0, Decides = false });
+                actions.Add(new LetterAction { Text = "Camps ▸", Command = OpenTabCommand, Parameter = Tab.Camps, Decides = false });
+            }
         }
 
         if (actions.Any(a => a.IsPrimary && a.Decides)) folders.Add(MailFolder.Decisions);
