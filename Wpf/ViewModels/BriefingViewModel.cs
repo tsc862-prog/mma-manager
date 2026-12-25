@@ -594,7 +594,8 @@ public sealed class BriefingViewModel : ObservableObject
                 }
                 Lede = bouts == 0
                     ? "There isn't a bout left on the card. The clock waits until it is run — or called off from the card desk."
-                    : $"{Plural(bouts, "bout")} ready to go{Where(w, ev)}. The clock waits for your show: watch it from ringside, or go straight to the results.";
+                    : $"{Plural(bouts, "bout")} ready to go{Where(w, ev)}. The clock waits for your show: watch it from ringside, or go straight to the results. "
+                      + "The weigh-ins and final medicals come as the doors open: if they cost you a bout, you hear it before the first bell, with who could step in.";
                 Art = Poster(w, ev); ArtIsFramed = true;
                 AddMainEventFaces(w, ev);
                 if (WatchTonightCommand is not null) Actions.Add(new BriefingAction("Watch it live ▸", Then(WatchTonightCommand), IsPrimary: true));

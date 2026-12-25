@@ -903,6 +903,14 @@ public partial class App : Application
         // stepped line by line: at the local's walkout, at his result, and one line on (the reveal), it checks that no
         // surface shows his real name before the reveal and every record at a walkout is the record going in, and
         // writes walkout.png, result.png and revealed.png into <dir>. Exit 1 on a failed check.
+        // The fight-night pause, forced (FightNightPauseHarness): `--renderpause <main|onebout|onebout-nothing|weight|quiet> <dir>`.
+        if (e.Args.Contains("--renderpause"))
+        {
+            int at = Array.IndexOf(e.Args, "--renderpause");
+            Environment.Exit(FightNightPauseHarness.Run(e.Args[at + 1], e.Args[^1]));
+            return;
+        }
+
         if (e.Args.Contains("--renderwatchlocal"))
         {
             int fails = 0;
