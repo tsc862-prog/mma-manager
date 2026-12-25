@@ -188,7 +188,8 @@ public sealed class BriefingViewModel : ObservableObject
     // --- What stopped the clock (ids only; rebuilt into words on every refresh) ----
     private sealed record Stop(BriefingKind Kind, string Key, DateOnly On, int Weeks,
         int EventId = 0, int OutId = 0, int StayId = 0, string Reason = "", int CardCount = 0, int Extra = 0, bool Grouped = false,
-        bool Hard = false);   // the sim stopped the clock for it (WorldTickReport), not just the week running out
+        bool Hard = false,    // the sim stopped the clock for it (WorldTickReport), not just the week running out
+        bool DealUp = false); // a card hole: he came off because his deal was up (the reason is redrawn: HoleWhy)
 
     private Stop? _stop;
     private World? _world;
@@ -202,6 +203,7 @@ public sealed class BriefingViewModel : ObservableObject
         _stop = null;
         _announced.Clear();
         _digest = new();
+        _holeItems = new();
         _collapsed = new(); _collapsedSummary = null;
         _digestWindow = "";
         _chapterKeys = new();
@@ -265,7 +267,7 @@ public sealed class BriefingViewModel : ObservableObject
             stop = new Stop(BriefingKind.FightNight, $"night:{due.Id.Value}", w.CurrentDate, weeks, due.Id.Value);
         else if (r.MainEventLost is { } lost && holes.FirstOrDefault(h => h.EventId == lost.Id.Value && h.WasMain) is { } mh)
             stop = new Stop(BriefingKind.MainEventLost, $"main:{lost.Id.Value}", w.CurrentDate, weeks, lost.Id.Value,
-                mh.OutId, mh.StayId, mh.Reason, mh.CardBefore, holes.Count - 1);
+                mh.OutId, mh.StayId, mh.Reason, mh.CardBefore, holes.Count - 1, DealUp: mh.DealUp);
         else if (r.MainEventLost is { } lost2)
             stop = new Stop(BriefingKind.MainEventLost, $"main:{lost2.Id.Value}", w.CurrentDate, weeks, lost2.Id.Value,
                 CardCount: before.Cards.TryGetValue(lost2.Id.Value, out var c) ? c.Count : 0, Extra: holes.Count);
@@ -274,7 +276,7 @@ public sealed class BriefingViewModel : ObservableObject
                 Extra: bid.Deadline.DayNumber - w.CurrentDate.DayNumber <= OfferMarket.FinalWeekDays ? 1 : 0, Hard: true);
         else if (holes.FirstOrDefault() is { } h)
             stop = new Stop(BriefingKind.CardHole, $"hole:{h.EventId}:{h.OutId}", w.CurrentDate, weeks, h.EventId,
-                h.OutId, h.StayId, h.Reason, h.CardBefore, holes.Count - 1);
+                h.OutId, h.StayId, h.Reason, h.CardBefore, holes.Count - 1, DealUp: h.DealUp);
         else
             stop = PickNeed(w, weeks);
 
@@ -309,6 +311,7 @@ public sealed class BriefingViewModel : ObservableObject
         _announced.Add(_stop.Key);
         TakeChapters(w, before.Date);
         _collapsed = new(); _collapsedSummary = null;
+        _holeItems = new();
         _digest = CardDigest(w, before, ev);
         _digestWindow = ev.Status == EventStatus.Cancelled
             ? $"{ev.Name}  ·  called off"
@@ -394,7 +397,8 @@ public sealed class BriefingViewModel : ObservableObject
         BuildWaiting(w, needs);
         BuildNext(w);
         BuildChapters(w);
-        if (_stop is null) { _collapsed = new(); _collapsedSummary = null; _digest = DeskDigest(w); _digestWindow = ""; }
+        if (_stop is null) { _collapsed = new(); _collapsedSummary = null; _holeItems = new(); _digest = DeskDigest(w); _digestWindow = ""; }
+        else RedrawHoleItems(w);   // a bout off your card says why as it stands now (a deal re-signed since, a new return date)
         FillDigest();
         OnPropertyChanged(string.Empty);   // everything above is plain properties: redraw it all
     }
@@ -621,7 +625,8 @@ public sealed class BriefingViewModel : ObservableObject
                 Headline = outF is null
                     ? (main ? $"{evName} lost its main event." : $"A bout came off {evName}.")
                     : main ? $"{outF.FirstName} {outF.LastName} is out of your main event." : $"{outF.FirstName} {outF.LastName} is off {evName}.";
-                string why = stop.Reason.Length > 0 ? stop.Reason : (main ? "The headliner can't make the date." : "");
+                string reason = HoleWhy(w, stop.EventId, stop.OutId, stop.Reason, stop.DealUp);
+                string why = reason.Length > 0 ? reason : (main ? "The headliner can't make the date." : "");
                 string fix = stay is not null && !stay.LocalTalent
                     ? $" {stay.FirstName} {stay.LastName} was set to fight {(outF is null ? "them" : Pronoun(outF))} and needs a new opponent."
                     : "";
@@ -1406,7 +1411,54 @@ public sealed class BriefingViewModel : ObservableObject
     // =================================================================================
     // The digest: what happened since the last stop, people first.
     // =================================================================================
-    private sealed record Hole(int EventId, int OutId, int StayId, string Reason, bool WasMain, int CardBefore);
+    // DealUp: he came off because his deal was up (in his re-sign window) when the stop was taken.
+    private sealed record Hole(int EventId, int OutId, int StayId, string Reason, bool WasMain, int CardBefore, bool DealUp = false);
+
+    /// <summary>
+    /// Why he is off the card, as it stands now: the reason read off him today when he still can't make it (an injury's
+    /// date may have moved, a deal may have gone elsewhere), else the reason taken at the stop - except that a deal which
+    /// was up and has since been re-signed with you says so, never "re-sign him" again (playtest: a renewal left the open
+    /// briefing asking for it).
+    /// </summary>
+    private static string HoleWhy(World w, int eventId, int outId, string frozen, bool dealUp)
+    {
+        if (outId == 0 || w.Get(new EventId(eventId)) is not { } ev) return frozen;
+        string live = WhyOut(w, ev, outId);
+        if (live.Length > 0) return live;
+        if (dealUp && w.Get(new FighterId(outId)) is { } f && PlayerHouse.Is(w, f.Contract?.Promotion))
+        {
+            string He = f.Sex == Sex.Female ? "She" : "He";
+            return $"{He} came off the card when {Possessive(f)} deal ran out and has re-signed since: {He.ToLowerInvariant()} can be booked again.";
+        }
+        return frozen;
+    }
+
+    // The digest's "off your card" lines, by the hole each was drawn from: their reason is redrawn on every refresh.
+    private Dictionary<BriefingItem, Hole> _holeItems = new();
+
+    private BriefingItem HoleItem(World w, Hole h)
+    {
+        var ev = w.Get(new EventId(h.EventId));
+        var outF = w.Get(new FighterId(h.OutId));
+        int id = h.EventId;
+        var item = new BriefingItem
+        {
+            Icon = "Calendar", Picture = outF is null ? null : Portraits.Thumb(outF, w), Weight = 90,
+            Kicker = "OFF YOUR CARD",
+            Text = outF is null ? $"A bout came off {ev?.Name}" : $"{outF.FirstName} {outF.LastName} is off {ev?.Name}",
+            Detail = HoleWhy(w, h.EventId, h.OutId, h.Reason, h.DealUp), Tone = CardTone.Warn,
+            ActionText = "Rebook ▸", Command = Do(() => OpenCard?.Invoke(id)),
+        };
+        _holeItems[item] = h;
+        return item;
+    }
+
+    private void RedrawHoleItems(World w)
+    {
+        if (_holeItems.Count == 0) return;
+        for (int i = 0; i < _digest.Count; i++)
+            if (_holeItems.Remove(_digest[i], out var h)) _digest[i] = HoleItem(w, h);
+    }
 
     // Bouts that were on a still-scheduled card of yours before the stretch and are not now.
     private static List<Hole> Holes(World w, BriefingBaseline before)
@@ -1430,7 +1482,8 @@ public sealed class BriefingViewModel : ObservableObject
                     : blueOff && !redOff ? blue
                     : letter?.AboutFighter?.Value ?? red;
                 int stayId = outId == red ? blue : red;
-                list.Add(new Hole(evId, outId, stayId, WhyOut(w, ev, outId), i == bouts.Count - 1, bouts.Count));
+                bool dealUp = w.Get(new FighterId(outId)) is { } outF && DealWindow.InWindow(w, outF);
+                list.Add(new Hole(evId, outId, stayId, WhyOut(w, ev, outId), i == bouts.Count - 1, bouts.Count, dealUp));
             }
         }
         // Main events first, then by date (already in date order).
@@ -1469,26 +1522,17 @@ public sealed class BriefingViewModel : ObservableObject
         var items = new List<BriefingItem>();
         _collapsed = new();
         _collapsedSummary = null;
+        _holeItems = new();
         var player = w.Get(w.PlayerPromotion);
         if (player is null) return items;
         var rosterNow = w.RosterOf(player.Id).ToList();
         var nowIds = rosterNow.Select(f => f.Id.Value).ToHashSet();
 
-        // Other bouts off your cards.
+        // Other bouts off your cards (their reasons are redrawn on every refresh: RedrawHoleItems).
         foreach (var h in holes)
         {
             if (skipHole is { } s && s.Event == h.EventId && s.Out == h.OutId) continue;
-            var ev = w.Get(new EventId(h.EventId));
-            var outF = w.Get(new FighterId(h.OutId));
-            int id = h.EventId;
-            items.Add(new BriefingItem
-            {
-                Icon = "Calendar", Picture = outF is null ? null : Portraits.Thumb(outF, w), Weight = 90,
-                Kicker = "OFF YOUR CARD",
-                Text = outF is null ? $"A bout came off {ev?.Name}" : $"{outF.FirstName} {outF.LastName} is off {ev?.Name}",
-                Detail = h.Reason, Tone = CardTone.Warn,
-                ActionText = "Rebook ▸", Command = Do(() => OpenCard?.Invoke(id)),
-            });
+            items.Add(HoleItem(w, h));
         }
 
         // Signings and departures.

@@ -150,6 +150,7 @@ public sealed partial class MainViewModel
     private async void AdvanceWatching(int weeks, bool toChapter)
     {
         if (_world is not { } w || !IsObserving || IsSkipping) return;
+        if (NightBroken) { StatusText = NightBrokenLine; return; }
         if (toChapter && !IsWatchingOrigins) return;   // today's sport has no chapters to run to
         Moments.Reset();
         StatusText = "";
