@@ -129,6 +129,55 @@ public class FinishClockTests
     }
 
     [Fact]
+    public void ABellExchangeFinish_EndsOnTheSimClockAtTheBell_ButIsStampedInsideTheRound()
+    {
+        var pool = FightLab.GoldenFighters(60);
+        var engine = new FightEngine();
+        int found = 0;
+        for (int i = 0; i < 4000 && found < 5; i++)
+        {
+            var (red, blue) = (pool[i % 60], pool[(i * 7 + 1) % 60]);
+            if (red == blue) continue;
+            var p = new FightParams { GeneratePlayByPlay = false };
+            var o = engine.Simulate(red, blue, p, new SimRandom(SimRandom.Mix(5151, (ulong)i)), out var redEnd, out var blueEnd);
+            if (o.Winner is null || redEnd.EndClockSeconds != p.RoundSeconds) continue;
+            if (o.Method is FightMethod.UnanimousDecision or FightMethod.SplitDecision or FightMethod.MajorityDecision) continue;
+            if (o.EndTimeSeconds == p.RoundSeconds) continue;   // a stoppage on the stool: really at the round's end
+            found++;
+            Assert.Equal(redEnd.EndClockSeconds, blueEnd.EndClockSeconds);
+            Assert.InRange(o.EndTimeSeconds, p.RoundSeconds - 30, p.RoundSeconds - 1);
+        }
+        Assert.True(found >= 5, $"only {found} bell-exchange finishes found");
+    }
+
+    [Fact]
+    public void TheBracket_ChargesCageTimeOffTheSimClock_NotTheStamp()
+    {
+        // A first-round bout stamped at 0:10 whose sim clock ran the full 20 minutes: the winner carries the debt of
+        // 20 minutes into the final, not of 10 seconds.
+        var rules = OriginsPromotions.All[0].ToFightRules();
+        var field = FightLab.GoldenFighters(4);
+        var top = field[0];
+        BoutCondition? carried = null;
+        int bout = 0;
+        OneNightBracket.Run(field, null, rules, 1200, (r, b, p) =>
+        {
+            bout++;
+            if (r == top && bout > 1) carried = p.RedStart;
+            if (b == top && bout > 1) carried = p.BlueStart;
+            var end = BoutCondition.Fresh with { EndClockSeconds = 1200 };
+            return new BracketBoutResult(new FightOutcome
+            {
+                Winner = r.Id, Loser = b.Id, Method = FightMethod.SubmissionTap, EndRound = 1, EndTimeSeconds = 10,
+            }, end, end);
+        });
+        Assert.NotNull(carried);
+        var expected = BoutCondition.Fresh.AfterRest(top, 1200 / 60.0);
+        Assert.Equal(expected.Stamina, carried!.Stamina, 9);
+        Assert.NotEqual(BoutCondition.Fresh.AfterRest(top, 10 / 60.0).Stamina, carried.Stamina, 3);
+    }
+
+    [Fact]
     public void TheClockIsTheSameWithTextOnOrOff()
     {
         var pool = FightLab.GoldenFighters(60);
