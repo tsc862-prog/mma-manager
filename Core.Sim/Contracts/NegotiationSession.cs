@@ -483,8 +483,24 @@ public sealed class NegotiationSession
                     : Line(MidLines);
         // One point of patience left: the next refusal ends the talks, and he says so.
         if (Patience == 1) line = LastWord(line);
+        // More patience than that, but a lowball (two points and a sour room) would still end it: he says that much.
+        // Words only - what ends the talks is unchanged.
+        else if (LowballWouldEndIt) line = Append(line, ratio < 0.70 ? LowballAgainWarning : LowballWarning);
         return new(TalkVerdict.Counter, line, reactions);
     }
+
+    /// <summary>A lowball tabled now would end the talks (it costs two points of patience and 25 of mood).</summary>
+    private bool LowballWouldEndIt => Outcome == TalkOutcome.Open && (Patience - 2 <= 0 || Mood - 25 <= 15);
+
+    /// <summary>The sentence he adds to a counter when a lowball would end the talks but a fair offer would not.</summary>
+    public const string LowballWarning = "Come in low on me and I walk.";
+
+    /// <summary>The same, after a lowball.</summary>
+    public const string LowballAgainWarning = "Come in that low again and I walk.";
+
+    // His counter with one more sentence closing it, inside his quote.
+    private static string Append(string line, string sentence) =>
+        line.EndsWith('"') ? line[..^1].TrimEnd() + " " + sentence + "\"" : line + " \"" + sentence + "\"";
 
     /// <summary>At or above this share of his number his counter says one small step closes it ("Almost there").</summary>
     public const double CloseRatio = 0.97;
@@ -502,8 +518,7 @@ public sealed class NegotiationSession
     public const string LastAnswer = "That's my last answer. Meet my number, or I walk.";
 
     // His counter with the last-answer sentence closing it, inside his quote.
-    private static string LastWord(string line) =>
-        line.EndsWith('"') ? line[..^1].TrimEnd() + " " + LastAnswer + "\"" : line + " \"" + LastAnswer + "\"";
+    private static string LastWord(string line) => Append(line, LastAnswer);
 
     // The per-fight value his CURRENT number on this slip is worth, on MoneyValue's scale (purse, weighted win
     // bonus, signing bonus spread over his length): what TableCore measures an offer against.

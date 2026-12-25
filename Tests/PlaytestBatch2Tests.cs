@@ -98,6 +98,36 @@ public class PlaytestBatch2Tests
         Assert.True(lastLines > 0, "the sweep never reached a last point of patience");
     }
 
+    // Review nit: a lowball costs two points, so from two points it walks him with no last-answer warning first. The
+    // counter now says so exactly when a lowball would end the talks (patience or mood), and the lowball still does.
+    [Theory]
+    [InlineData(5ul)]
+    [InlineData(7ul)]
+    [InlineData(11ul)]
+    public void Negotiation_LowballWarning_ExactlyWhenALowballWouldEndIt_AndItDoes(ulong seed)
+    {
+        int warned = 0;
+        foreach (decimal share in new[] { 0.50m, 0.80m, 0.92m })
+            for (int pick = 0; pick < 3; pick++)
+            {
+                var (_, s, excl) = Talks(seed, pick);
+                for (int round = 0; round < 8 && s.Outcome == TalkOutcome.Open; round++)
+                {
+                    var r = s.Table(At(s, excl, share));
+                    if (r.Verdict != TalkVerdict.Counter) break;
+                    bool wouldEnd = s.Patience != 1 && (s.Patience - 2 <= 0 || s.Mood - 25 <= 15);
+                    bool says = r.Line.Contains(NegotiationSession.LowballWarning, StringComparison.Ordinal)
+                                || r.Line.Contains(NegotiationSession.LowballAgainWarning, StringComparison.Ordinal);
+                    Assert.Equal(wouldEnd, says);
+                    if (!says) continue;
+                    warned++;
+                    Assert.EndsWith("\"", r.Line);
+                    Assert.Equal(TalkVerdict.WalkOut, s.Table(At(s, excl, 0.20m)).Verdict);   // and it does
+                }
+            }
+        Assert.True(warned > 0, "the sweep never reached a point where a lowball would end it");
+    }
+
     [Theory]
     [InlineData(5ul)]
     [InlineData(7ul)]

@@ -135,14 +135,24 @@ public class FightNightPauseTests
         {
             Assert.Equal(plain.Mail[i].Subject, paused.Mail[i].Subject);
             if (plain.Mail[i].Body == paused.Mail[i].Body) continue;
-            Assert.StartsWith("Pullout:", paused.Mail[i].Subject);
-            Assert.Contains("short-notice replacement", paused.Mail[i].Body);
+            Assert.True(paused.Mail[i].Subject.StartsWith("Pullout:") || paused.Mail[i].Subject.Contains(" is off "), paused.Mail[i].Subject);
+            Assert.True(paused.Mail[i].Body.Contains("before the doors open") || paused.Mail[i].Body.Contains("gone back to the scene"), paused.Mail[i].Body);
             var m = paused.Mail[i];
             paused.Mail[i] = new MailMessage
             {
                 Date = m.Date, Category = m.Category, From = m.From, Subject = m.Subject, Body = plain.Mail[i].Body,
                 Read = m.Read, AboutFighter = m.AboutFighter, AboutEvent = m.AboutEvent,
             };
+        }
+        // The feed's withdrawal line, likewise: held at the doors the bout is off "unless a replacement is found".
+        Assert.Equal(plain.News.Count, paused.News.Count);
+        for (int i = 0; i < plain.News.Count; i++)
+        {
+            Assert.Equal(plain.News[i].Headline, paused.News[i].Headline);
+            if (plain.News[i].Body == paused.News[i].Body) continue;
+            Assert.Contains("withdraws from", paused.News[i].Headline);
+            Assert.Contains("before the doors open", paused.News[i].Body);
+            paused.News[i] = paused.News[i] with { Body = plain.News[i].Body };
         }
     }
 
@@ -257,6 +267,54 @@ public class FightNightPauseTests
         Assert.False(r.WouldBeCancelled);
         // the letter says a stand-in can still be found
         Assert.Contains(w.Mail, m => m.Subject.StartsWith("Pullout:") && m.Body.Contains("short-notice replacement"));
+        // ...and neither the letter nor the feed calls the bout off before the player has answered at the doors
+        Assert.DoesNotContain(w.Mail, m => m.Body.Contains("has been scrapped"));
+        Assert.Contains(w.News, n => n.Headline.Contains("withdraws from") && n.Body.Contains("before the doors open"));
+        Assert.DoesNotContain(w.News, n => n.Body == "Pulled with a camp injury; the bout is off.");
+    }
+
+    // ---- a man the guard pulled (released between ticks: a free agent now) never stands in on the same card ----
+
+    [Fact]
+    public void AManTheGuardPulled_IsNeverOfferedBackAsAStandInOnTheSameCard()
+    {
+        var (w, ev) = Setup(3, 0, Kind.EightBouts);
+        var pair = ev.Card.GroupBy(f => (f.WeightClass, w.Get(f.RedCorner)!.Sex)).First(g => g.Count() >= 2).Take(2).ToList();
+        var released = new[] { pair[0].RedCorner, pair[0].BlueCorner }.Select(id => w.Get(id)!)
+            .FirstOrDefault(f => f.Record.TotalBouts >= 3);
+        Assert.NotNull(released);
+        released!.Contract = null;                                   // released after the week's last audit
+        w.Get(pair[1].RedCorner)!.Status = FighterStatus.Retired;    // and the other bout of his division loses a man too
+
+        var tick = new WorldTick();
+        var r = tick.PrepareFightNight(w, ev)!;
+        var first = r.Lost.Single(l => ReferenceEquals(l.Bout, pair[0]));
+        var second = r.Lost.Single(l => ReferenceEquals(l.Bout, pair[1]));
+        Assert.Equal(LostBoutCause.Unavailable, first.Cause);
+        Assert.Equal(released.Id, first.Out);
+        // The pool alone would phone him for the other lost bout (a free agent of that division, in camp shape) ...
+        Assert.Contains(Storylines.ReplacementPool(w, ev, second.Bout, new HashSet<FighterId>(), second.Stranded), c => c.Id == released.Id);
+        // ... but nobody fight week took off this card comes back onto it tonight.
+        Assert.DoesNotContain(FightNight.StandIns(w, ev, second, 500), s => s.Fighter.Id == released.Id);
+        Assert.DoesNotContain(FightNight.StandIns(w, ev, first, 500), s => s.Fighter.Id == released.Id);
+        Assert.False(tick.BookStandIn(w, ev, second, released.Id, out _));
+        Assert.Null(released.Contract);
+
+        // The guard's letter is the one for a card held at the doors, not "rebook from the event screen".
+        var letter = Assert.Single(w.Mail, m => m.Subject == $"{released.FullName} is off {ev.Name}");
+        Assert.Contains("before the doors open", letter.Body);
+        Assert.DoesNotContain("event screen", letter.Body);
+    }
+
+    [Fact]
+    public void TheGuardsLetter_OnAOneCallNight_IsUnchanged()
+    {
+        var (w, ev) = Setup(3, 0, Kind.EightBouts);
+        var gone = w.Get(ev.Card[0].RedCorner)!;
+        gone.Contract = null;
+        new WorldTick().RunEventLive(w, ev, playByPlay: false);
+        var letter = Assert.Single(w.Mail, m => m.Subject == $"{gone.FullName} is off {ev.Name}");
+        Assert.Contains("rebook from the event screen", letter.Body);
     }
 
     // ---- (d): a stand-in fills the hole, fights, and moves no draw ----

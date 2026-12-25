@@ -180,4 +180,40 @@ public class AliveWorldTests
         Assert.Equal(1, deal.Strikes);
         Assert.Empty(world.Decisions);
     }
+
+    [Fact]
+    public void TheDesk_SponsorShowcase_ACancelledCardJudgesNothing_AndALapsedWindowSaysSo()
+    {
+        var world = Build();
+        var promo = world.Get(world.PlayerPromotion)!;
+        promo.SponsorDeals.Clear();
+        var deal = new SponsorDeal { Partner = "Main Street Motors", FeePerEvent = new Money(10_000m), EventsRemaining = 6, SignedOn = world.CurrentDate };
+        promo.SponsorDeals.Add(deal);
+        var promise = new Decision
+        {
+            Id = 1, Kind = DecisionKind.SponsorShowcase, Created = world.CurrentDate,
+            Deadline = world.CurrentDate.AddDays(75), Sponsor = deal.Partner, State = DecisionState.Accepted,
+        };
+        world.Decisions.Add(promise);
+
+        // A card with nothing on it is called off on the night: no settlement, so the promise is neither kept nor broken.
+        var booking = new PlayerBooking();
+        var empty = booking.CreateEvent(world, world.CurrentDate.AddDays(10));
+        var tick = new WorldTick();
+        Assert.True(tick.PrepareFightNight(world, empty)!.WouldBeCancelled);
+        tick.RunEventLive(world, empty, playByPlay: false);
+        Assert.Equal(EventStatus.Cancelled, empty.Status);
+        // ...and one the player cancels himself, the same.
+        booking.CancelEvent(world, booking.CreateEvent(world, world.CurrentDate.AddDays(20)));
+        Assert.Contains(promise, world.Decisions);
+        Assert.Equal(DecisionState.Accepted, promise.State);
+        Assert.Equal(0, deal.Strikes);
+        Assert.DoesNotContain(promo.Ledger, e => e.Description.Contains("showcase bonus"));
+
+        // The window closes with no card settled: the promise lapses (no bonus, no strike), and the player is told.
+        Decisions.RunMonthly(world, promise.Deadline.AddDays(1), new SimRandom(1));
+        Assert.DoesNotContain(promise, world.Decisions);
+        Assert.Equal(0, deal.Strikes);
+        Assert.Contains(world.Mail, m => m.Subject == $"The {deal.Partner} showcase lapsed");
+    }
 }

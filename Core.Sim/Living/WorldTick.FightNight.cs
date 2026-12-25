@@ -20,8 +20,10 @@ public enum LostBoutCause
 /// </summary>
 public sealed class LostBout
 {
-    internal LostBout(Fight bout, FighterId outId, LostBoutCause cause, string reason, bool wasMainEvent, int billing)
+    internal LostBout(Fight bout, FighterId outId, LostBoutCause cause, string reason, bool wasMainEvent, int billing,
+        FightNightReport? night = null)
     {
+        Night = night;
         Bout = bout;
         Out = outId;
         Stranded = bout.RedCorner == outId ? bout.BlueCorner : bout.RedCorner;
@@ -32,6 +34,8 @@ public sealed class LostBout
         BillingIndex = billing;
     }
 
+    /// <summary>The night this bout was lost on: every man fight week took off that card stays off it (<see cref="FightNight.StandIns"/>).</summary>
+    internal FightNightReport? Night { get; }
     public Fight Bout { get; }
     public FighterId Out { get; }
     public FighterId Stranded { get; }
@@ -161,9 +165,40 @@ internal sealed class FightNightWatch
     /// <summary>The bout's place in the announced running order (-1 for one that was not on it).</summary>
     public int BillingOf(Fight f) => _announced.IndexOf(f);
 
-    public void OnGuardPulled(Fight fight, FighterId outId, string reason) =>
-        Report.LostList.Add(new LostBout(fight, outId, LostBoutCause.Unavailable, reason,
-            ReferenceEquals(fight, Report.AnnouncedMain), BillingOf(fight)));
+    // The guard took a bout off: recorded, and the letter (the bout and the local are already gone) is the one for a
+    // card held at the doors - who could step in, if anyone - in place of the between-ticks "rebook from the event
+    // screen" one. Null keeps the standard letter (never, here).
+    public string? OnGuardPulled(Fight fight, FighterId outId, string reason)
+    {
+        var lost = new LostBout(fight, outId, LostBoutCause.Unavailable, reason,
+            ReferenceEquals(fight, Report.AnnouncedMain), BillingOf(fight), Report);
+        Report.LostList.Add(lost);
+
+        var outF = _world.Get(outId);
+        string body = $"{outF?.FullName ?? "A booked fighter"} is off {_ev.Name}: {reason}. ";
+        body += _world.Get(lost.Stranded) is { } stay   // (an unfought local opponent has already gone: PullPlayerBout)
+            ? AtTheDoors(lost, stay.FullName)
+            : "The local opponent booked against him has gone back to the scene.";
+        if (lost.WasMainEvent) body += " That was your main event.";
+        if (_ev.Card.Count == 0) body += " Nothing else is left on the card: without a stand-in the show is called off at the door.";
+        return outF is not null ? Contracts.Lifers.Gendered(outF, body) : body;
+    }
+
+    // What the player can still do about a lost bout before the doors open: the names worth a call (the pause's own
+    // list, StandIns), a local for the stranded man, or nothing tonight.
+    private string AtTheDoors(LostBout lost, string stay)
+    {
+        var names = FightNight.StandIns(_world, _ev, lost, 3)
+            .Select(s => $"{s.Fighter.FullName} ({s.Fighter.Record}, {(s.FreeAgent ? "free agent" : "our roster")})")
+            .ToList();
+        bool local = FightNight.CanBookLocal(_world, _ev, lost);
+        if (names.Count == 0 && !local)
+            return $"Nobody is free to face {stay} on short notice right now: unless a name turns up before the doors open, the bout stays off the card.";
+        string body = $"The bout with {stay} is off unless you find a short-notice replacement before the doors open";
+        body += names.Count > 0 ? ": names worth a call — " + string.Join(" · ", names) + "." : ".";
+        if (local) body += $" The local scene can also send {stay} an unnamed opponent.";
+        return body;
+    }
 
     public void AfterGuard()
     {
@@ -172,23 +207,18 @@ internal sealed class FightNightWatch
                 Report.BeltOffList.Add(new BeltOffTheCard(f, belt));
     }
 
-    // A pullout: recorded, and the letter says who could step in when anyone can (else the standard letter).
+    // A pullout: recorded, and the letter is the one for a card held at the doors (who could step in, if anyone), never
+    // the one-call night's "that bout has been scrapped" before the player has answered.
     public string? OnPulledOut(Fight fight, Fighter outF)
     {
         var lost = new LostBout(fight, outF.Id, LostBoutCause.FightWeekInjury, outF.CurrentInjury?.Description ?? "a training-camp injury",
-            ReferenceEquals(fight, Report.AnnouncedMain), BillingOf(fight));
+            ReferenceEquals(fight, Report.AnnouncedMain), BillingOf(fight), Report);
         Report.LostList.Add(lost);
 
-        var names = FightNight.StandIns(_world, _ev, lost, 3)
-            .Select(s => $"{s.Fighter.FullName} ({s.Fighter.Record}, {(s.FreeAgent ? "free agent" : "our roster")})")
-            .ToList();
-        bool local = FightNight.CanBookLocal(_world, _ev, lost);
-        if (names.Count == 0 && !local) return null;
-        string stay = _world.Get(lost.Stranded)?.FullName ?? "their opponent";
-        string body = $"{outF.FullName} is out of {_ev.Name} injured. The bout with {stay} is off unless you find a short-notice replacement before the doors open";
-        body += names.Count > 0 ? ": names worth a call — " + string.Join(" · ", names) + "." : ".";
-        if (local) body += $" The local scene can also send {stay} an unnamed opponent.";
+        string body = $"{outF.FullName} is out of {_ev.Name} injured. "
+                      + AtTheDoors(lost, _world.Get(lost.Stranded)?.FullName ?? "their opponent");
         if (lost.WasMainEvent) body += " That was your main event.";
+        if (_ev.Card.Count == 0) body += " Nothing else is left on the card: without a stand-in the show is called off at the door.";
         return body;
     }
 
@@ -226,7 +256,8 @@ public static class FightNight
     /// committed to another scheduled card or fought on another card tonight. Empty when the stranded corner is gone
     /// or can't fight, or the bout is settled (<see cref="LostBout.IsSettled"/>). The stranded corner of ANOTHER lost
     /// bout tonight is a fair name (he is free and in camp shape): booking him settles his own bout, which then takes
-    /// no stand-in. Read-only and draw-free.
+    /// no stand-in. The man OUT of any lost bout tonight never is (a released man the guard pulled is a free agent,
+    /// but not this card's). Read-only and draw-free.
     /// </summary>
     public static IReadOnlyList<StandIn> StandIns(World world, Event ev, LostBout lost, int max = 8)
     {
@@ -238,6 +269,10 @@ public static class FightNight
             if (e.Status == EventStatus.Completed && e.Date == ev.Date)
                 foreach (var f in e.Card) { booked.Add(f.RedCorner); booked.Add(f.BlueCorner); }
         booked.Add(lost.Out);
+        // ...and nobody fight week took off this card tonight: a man the guard pulled because he is no longer under
+        // contract is a free agent now, but he is not offered back as the stand-in for another lost bout on it.
+        if (lost.Night is { } night)
+            foreach (var other in night.LostList) booked.Add(other.Out);
 
         var list = new List<StandIn>();
         foreach (var c in Storylines.ReplacementPool(world, ev, lost.Bout, booked, lost.Stranded)
